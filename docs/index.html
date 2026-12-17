@@ -251,10 +251,17 @@ async function findFields(buf) {
   return [...seen.values()];
 }
 
+// An address typed on one line ("2 Low Road, Leeds, LS1 1AA") goes on separate lines, like a real address.
+function asLines(name, v) {
+  v = String(v);
+  if (!/address/i.test(name) || v.includes('\n')) return v;
+  return v.split(/\s*,\s*/).filter(Boolean).join('\n');
+}
+
 async function fill(values) {
   const look = {};
   for (const f of cur.fields) look[f.name.toLowerCase()] = '';
-  for (const [k, v] of Object.entries(values)) look[k.toLowerCase()] = v ?? '';
+  for (const [k, v] of Object.entries(values)) look[k.toLowerCase()] = asLines(k, v ?? '');
   const {out} = await edit(cur.buf, p => {
     const c = replaceInPara(p, RX, m => { const k = m[1].trim().toLowerCase(); return k in look ? look[k] : null });
     if (c) lineBreaks(p);
