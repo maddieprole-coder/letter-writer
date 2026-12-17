@@ -395,6 +395,13 @@ const b64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 32768)
 const utf8b64 = t => b64(new TextEncoder().encode(t));
 const hdr = t => /^[\x20-\x7e]*$/.test(t) ? t : '=?UTF-8?B?' + utf8b64(t).replace(/\r\n/g, '') + '?=';
 
+// The message as Outlook writes it: Calibri 11pt, one paragraph per line
+function emailHtml(body) {
+  const st = 'margin:0;font-family:Calibri,sans-serif;font-size:11pt';
+  const paras = body.split(/\r?\n/).map(l => `<p class="MsoNormal" style="${st}">${l.trim() ? esc(l) : '&nbsp;'}</p>`).join('\r\n');
+  return `<html><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8"><style>p.MsoNormal{${st}}</style></head><body lang="EN-GB"><div class="WordSection1" style="font-family:Calibri,sans-serif;font-size:11pt">\r\n${paras}\r\n</div></body></html>`;
+}
+
 // An unsent Outlook draft (.eml) with the PDF attached
 async function makeEml(v, pdfName, pdf) {
   const to = addresses(v['Email to']), cc = addresses(v.CC), bcc = addresses(v.BCC);
@@ -408,7 +415,10 @@ async function makeEml(v, pdfName, pdf) {
   if (bcc.length) lines.push('Bcc: ' + bcc.join(', '));
   lines.push('Subject: ' + hdr(subject), 'Date: ' + new Date().toUTCString().replace('GMT', '+0000'), 'MIME-Version: 1.0',
     `Content-Type: multipart/mixed; boundary="${bnd}"`, '', 'This is a multi-part message in MIME format.', '',
-    '--' + bnd, 'Content-Type: text/plain; charset="utf-8"', 'Content-Transfer-Encoding: base64', '', utf8b64(body), '',
+    '--' + bnd, `Content-Type: multipart/alternative; boundary="${bnd}_alt"`, '',
+    '--' + bnd + '_alt', 'Content-Type: text/plain; charset="utf-8"', 'Content-Transfer-Encoding: base64', '', utf8b64(body), '',
+    '--' + bnd + '_alt', 'Content-Type: text/html; charset="utf-8"', 'Content-Transfer-Encoding: base64', '', utf8b64(emailHtml(body)), '',
+    '--' + bnd + '_alt--', '',
     '--' + bnd, `Content-Type: application/pdf; name="${hdr(fname)}"`, `Content-Disposition: attachment; filename="${hdr(fname)}"`, 'Content-Transfer-Encoding: base64', '',
     b64(new Uint8Array(await pdf.arrayBuffer())), '', '--' + bnd + '--', '');
   return new Blob([lines.join('\r\n')], {type: 'message/rfc822'});
