@@ -260,12 +260,27 @@ function asLines(name, v) {
   return v.split(/\s*,\s*/).filter(Boolean).join('\n');
 }
 
+// "Dear …" uses only the first name: "Dear John," not "Dear John Smith,"
+const greeting = (text, at) => /\b(dear|hi|hello)\s*$/i.test(text.slice(0, at));
+function firstName(look, full) {
+  if (full == null && !blank(look['first name'])) return look['first name'].trim();
+  const name = String(full ?? look['name'] ?? look['full name'] ?? look['employee name'] ?? '').trim();
+  if (full != null && !blank(look['first name'])) return look['first name'].trim();
+  const words = name.split(/\s+/).filter(w => !/^(mr|mrs|ms|miss|mx|dr|prof)\.?$/i.test(w));
+  return words[0] || name;
+}
+
 async function fill(values) {
   const look = {};
   for (const f of cur.fields) look[f.name.toLowerCase()] = '';
   for (const [k, v] of Object.entries(values)) look[k.toLowerCase()] = asLines(k, v ?? '');
   const {out} = await edit(cur.buf, p => {
-    const c = replaceInPara(p, RX, m => { const k = m[1].trim().toLowerCase(); return k in look ? look[k] : null });
+    const c = replaceInPara(p, RX, m => {
+      const k = m[1].trim().toLowerCase();
+      if (k === 'first name' && !(k in look && !blank(look[k]))) return firstName(look);
+      if (!(k in look)) return null;
+      return greeting(m.input, m.index) && /name/.test(k) && k !== 'first name' ? firstName(look, look[k]) : look[k];
+    });
     if (c) lineBreaks(p);
     return c;
   }, 'blob', setAuthor);
@@ -389,7 +404,16 @@ function addresses(text) {
     return domain ? local + '@' + domain : local;
   });
 }
-const fillText = (t, v) => { const low = {}; for (const [k, x] of Object.entries(v)) low[k.toLowerCase()] = x; return String(t).replace(/\{([^{}]+)\}/g, (m, k) => { const key = k.trim().toLowerCase(); if (key === 'letter' || (key === 'subject' && blank(low.subject))) return cur.letter; return low[key] ?? m }) };
+const fillText = (t, v) => {
+  const low = {}; for (const [k, x] of Object.entries(v)) low[k.toLowerCase()] = x;
+  return String(t).replace(/\{([^{}]+)\}/g, (m, k, at, all) => {
+    const key = k.trim().toLowerCase();
+    if (key === 'letter' || (key === 'subject' && blank(low.subject))) return cur.letter;
+    if (key === 'first name' && blank(low['first name'])) return firstName(low);
+    if (greeting(all, at) && /name/.test(key) && key in low) return firstName(low, low[key]);
+    return low[key] ?? m;
+  });
+};
 
 const b64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768)); return btoa(s).replace(/.{76}/g, '$&\r\n') };
 const utf8b64 = t => b64(new TextEncoder().encode(t));
