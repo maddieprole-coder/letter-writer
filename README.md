@@ -4,18 +4,16 @@
 
 Nothing to download or install. It opens in your web browser on claude.ai.
 
-1. Drag a Word letter template (`.docx`) onto the box on the left.
-2. Fill in the boxes. The letter preview updates as you type.
-3. Click **Save PDF**. It's saved as **Name Number Letter Subject.pdf**.
+1. Drag your Word letter (`.docx`) onto the box on the left.
+2. It finds the placeholders by itself: words like **Name**, **Address**, **Employee Number**,
+   anything in `[brackets]`, `<<chevrons>>` or `{{curly brackets}}`, and highlighted text.
+   Click × on one if it isn't really a blank, or use **Add another blank** for ones it missed.
+3. **One letter:** fill in the boxes and click **Save PDF**.
+   **Many letters:** click *Many letters*, paste your employee list from Excel (or import the
+   spreadsheet), and click **Save PDFs (zip)**. You get one PDF per employee.
 
-## Making a template
-
-In Word, type each blank as a name inside double curly brackets, for example
-`{{Name}}`, `{{Number}}`, `{{Subject}}`, `{{Client Address}}`. Save it as `.docx`.
-
-- A blank used more than once is asked for once and filled in everywhere.
-- `{{Date}}` is filled in with today's date.
-- Templates you add stay saved in your browser.
+Each PDF is named **Name Number Letter Subject.pdf**. You can change the order under *File name order*.
+Templates you add stay saved in your browser. Letterheads, logos and footers keep their place.
 
 ---
 

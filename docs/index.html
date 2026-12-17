@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Letter filler</title>
-<meta name="claude:search" content="A letter filler that works in the browser. Drop in Word letter templates with {{blanks}}, fill in each blank in a form and watch the letter update in a live preview, then save it as a PDF or Word file named from the name, number, letter and subject. Like mail merge for one letter at a time.">
+<meta name="claude:search" content="A letter filler that works in the browser. Drop in Word letter templates with {{blanks}}, fill in each blank in a form and watch the letter update in a live preview, then save it as a PDF or Word file named from the name, number, letter and subject. Works like mail merge: paste a list of employees from Excel to make one named PDF each, downloaded together as a zip. Finds placeholders automatically: words like Name or Address, [bracketed] text, or highlighted text.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -54,12 +54,46 @@ details input{margin-top:6px}
 code{background:light-dark(#ffe9e3,#33261f);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
 @media(max-width:1100px){main{grid-template-columns:220px minmax(0,1fr)}#prevwrap{grid-column:1/-1}#prev{position:static;max-height:none}}
 @media(max-width:640px){main{grid-template-columns:minmax(0,1fr)}}
+.top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.top h2{margin:0}
+.tabs{display:flex;background:light-dark(#ffe9e3,#33261f);border-radius:10px;padding:3px}
+.tabs button{font:inherit;font-weight:600;border:0;background:none;color:var(--ink);padding:0 14px;min-height:40px;border-radius:8px;cursor:pointer}
+.tabs button[aria-selected=true]{background:var(--teal);color:#fff}
+.warn{background:light-dark(#fff1c2,#3d3215);border-radius:8px;padding:10px 12px;margin:12px 0 0}
+.mk p{color:var(--ink);margin:8px 0 0}
+#mkmsg{margin-top:8px;font-weight:600}#mkmsg.ok{color:var(--teal)}#mkmsg.err{color:var(--claret)}
+.lnk{display:inline;font-weight:600;color:var(--teal);text-decoration:underline;cursor:pointer;margin:0;font-size:inherit}
+.lnk input{position:absolute;opacity:0;width:1px;height:1px}
+.scroll{overflow-x:auto;margin-top:12px}
+table.grid{border-collapse:collapse;width:100%;font-size:14px}
+.grid th{font-weight:600;text-align:left;padding:4px;white-space:nowrap;color:var(--muted)}
+.grid td{padding:3px;vertical-align:top;min-width:130px}
+.grid td:last-child{min-width:0}
+.grid input,.grid textarea{padding:7px 8px;font-size:15px}
+.grid textarea{min-height:38px;height:38px}
+.grid textarea:focus{height:90px}
+.grid tr.all input{background:light-dark(#fff1c2,#3d3215)}
+.grid tr.sel th .num{background:var(--teal);color:#fff}
+.grid .num{font:inherit;font-weight:600;border:1px solid var(--line);background:none;color:var(--ink);border-radius:6px;min-width:36px;min-height:36px;cursor:pointer}
+.grid .x{background:none;border:0;color:var(--muted);font-size:20px;width:36px;height:40px;cursor:pointer}
+.grid .x:hover{color:var(--claret)}
+#names{margin:4px 0 0;padding-left:22px;max-height:160px;overflow:auto}
+body.many main{grid-template-columns:240px minmax(0,1.5fr) minmax(0,1fr)}
+@media(max-width:1100px){body.many main{grid-template-columns:220px minmax(0,1fr)}}
+@media(max-width:640px){body.many main{grid-template-columns:minmax(0,1fr)}}
+.found{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:12px;font-size:14px}
+.found>span{color:var(--muted);margin-right:2px}
+.chip{font:inherit;font-size:14px;font-weight:600;border:1px solid var(--teal);background:light-dark(#e3f3f4,#16393c);color:var(--ink);border-radius:999px;padding:0 10px;min-height:34px;cursor:pointer}
+.chip b{color:var(--muted);margin-left:2px}
+.chip.off{background:none;border-style:dashed;color:var(--muted);font-weight:400}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.staging{position:absolute;left:-30000px;top:0}
 </style>
 </head>
 <body>
 <header>
   <h1>Letter filler</h1>
-  <p>Pick a template, fill in the blanks, save the PDF.</p>
+  <p>Pick a template, fill in the blanks, save the PDF. One letter or a whole list of employees.</p>
 </header>
 <main>
   <section>
@@ -68,7 +102,7 @@ code{background:light-dark(#ffe9e3,#33261f);padding:1px 5px;border-radius:4px;ov
       <input type="file" id="pick" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple>
     </label>
     <ul id="list"></ul>
-    <p class="hint">In Word, type each blank as <code>{{Client Name}}</code>. Templates stay saved in this browser.</p>
+    <p class="hint">Placeholders like <b>Name</b>, <b>Address</b>, <code>[Amount]</code> or highlighted text are found automatically. Templates stay saved in this browser.</p>
   </section>
 
   <section id="formwrap">
@@ -83,33 +117,37 @@ code{background:light-dark(#ffe9e3,#33261f);padding:1px 5px;border-radius:4px;ov
 <script src="https://cdn.jsdelivr.net/npm/docx-preview@0.4.1/dist/docx-preview.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
 {
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+const XMLNS = 'http://www.w3.org/XML/1998/namespace';
 const RX = /\{\{\s*([^{}]+?)\s*\}\}/g;
 const DEFAULT_PATTERN = '{Name} {Number} {Letter} {Subject}';
 const $ = id => document.getElementById(id);
-const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store = {get(k, d) { try { return localStorage.getItem(k) ?? d } catch { return d } }, set(k, v) { try { localStorage.setItem(k, v) } catch {} }};
 
-let templates = [];          // [{name, buf}]
-let cur = null;              // {name, letter, fields:[...], buf}
-let vals = {};               // field name -> value
+let templates = [];   // [{name, buf}]
+let cur = null;       // {name, letter, buf, fields:[{name,inDoc,forName,big}]}
+let mode = 'one';     // 'one' | 'many'
+let vals = {};        // one letter: field -> value
+let all = {};         // many letters: field -> value used for every letter
+let rows = [{}];      // many letters: one object per employee
+let sel = 0;          // row shown in the preview
 let downloads = null;
-let filledBlob = null;
 
-/* ---------- saving templates in this browser (IndexedDB) ---------- */
+/* ---------- templates saved in this browser ---------- */
 const db = new Promise(res => {
   try {
     const r = indexedDB.open('letter-filler', 1);
     r.onupgradeneeded = () => r.result.createObjectStore('t', {keyPath: 'name'});
-    r.onsuccess = () => res(r.result);
-    r.onerror = () => res(null);
+    r.onsuccess = () => res(r.result); r.onerror = () => res(null);
   } catch { res(null) }
 });
-async function idb(mode, fn) {
+async function idb(m, fn) {
   const d = await db; if (!d) return null;
-  return new Promise(res => { try { const tx = d.transaction('t', mode); const q = fn(tx.objectStore('t')); tx.oncomplete = () => res(q?.result); tx.onerror = () => res(null) } catch { res(null) } });
+  return new Promise(res => { try { const tx = d.transaction('t', m); const q = fn(tx.objectStore('t')); tx.oncomplete = () => res(q?.result); tx.onerror = () => res(null) } catch { res(null) } });
 }
 
 /* ---------- the built-in example template ---------- */
@@ -134,11 +172,10 @@ async function makeExample() {
   return z.generateAsync({type: 'arraybuffer'});
 }
 
-/* ---------- reading and filling the Word file ---------- */
+/* ---------- reading and changing the Word file ---------- */
 const PARTS = /^word\/(document|header\d*|footer\d*|footnotes|endnotes)\.xml$/;
 
 function paraTexts(p) {
-  // Text pieces belonging to this paragraph (not to paragraphs nested inside it, e.g. text boxes)
   return [...p.getElementsByTagNameNS(W, 't')].filter(t => {
     let n = t.parentNode; while (n && !(n.namespaceURI === W && n.localName === 'p')) n = n.parentNode; return n === p;
   });
@@ -147,13 +184,57 @@ function paraTexts(p) {
 async function readZip(buf) {
   const zip = await JSZip.loadAsync(buf);
   const parts = [];
-  for (const name of Object.keys(zip.files)) if (PARTS.test(name)) {
-    const doc = new DOMParser().parseFromString(await zip.file(name).async('string'), 'application/xml');
-    parts.push({name, doc});
-  }
-  // document.xml first so the blanks come in reading order
+  for (const name of Object.keys(zip.files)) if (PARTS.test(name))
+    parts.push({name, doc: new DOMParser().parseFromString(await zip.file(name).async('string'), 'application/xml')});
   parts.sort((a, b) => (b.name === 'word/document.xml') - (a.name === 'word/document.xml'));
   return {zip, parts};
+}
+
+// Replace every match of rx in a paragraph, even where Word split the text into pieces.
+// The new text takes the formatting of the piece where the match starts.
+function replaceInPara(p, rx, fn) {
+  const ts = paraTexts(p);
+  const full = ts.map(t => t.textContent).join('');
+  const ms = [...full.matchAll(rx)];
+  let changed = false;
+  for (const m of ms.reverse()) {
+    const rep = fn(m); if (rep == null) continue;
+    const start = m.index, end = m.index + m[0].length;
+    let pos = 0, first = true;
+    for (const t of ts) {
+      const s = pos, e = pos + t.textContent.length; pos = e;
+      if (e <= start || s >= end) continue;
+      const a = Math.max(start, s) - s, b = Math.min(end, e) - s, txt = t.textContent;
+      t.textContent = first ? txt.slice(0, a) + rep + txt.slice(b) : txt.slice(0, a) + txt.slice(b);
+      t.setAttributeNS(XMLNS, 'xml:space', 'preserve');
+      first = false; changed = true;
+    }
+  }
+  return changed;
+}
+
+function lineBreaks(p) {
+  for (const t of paraTexts(p)) {
+    if (!t.textContent.includes('\n')) continue;
+    const lines = t.textContent.split('\n'), doc = t.ownerDocument;
+    t.textContent = lines[0];
+    let after = t;
+    for (const line of lines.slice(1)) {
+      const br = doc.createElementNS(W, 'w:br'), nt = doc.createElementNS(W, 'w:t');
+      nt.setAttributeNS(XMLNS, 'xml:space', 'preserve'); nt.textContent = line;
+      after.after(br); br.after(nt); after = nt;
+    }
+  }
+}
+
+async function edit(buf, fn, type = 'blob') {
+  const {zip, parts} = await readZip(buf);
+  let n = 0;
+  for (const {name, doc} of parts) {
+    for (const p of [...doc.getElementsByTagNameNS(W, 'p')]) if (fn(p)) n++;
+    zip.file(name, new XMLSerializer().serializeToString(doc));
+  }
+  return {n, out: await zip.generateAsync({type, mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'})};
 }
 
 async function findFields(buf) {
@@ -166,129 +247,387 @@ async function findFields(buf) {
   return [...seen.values()];
 }
 
-function fillPara(p, lookup) {
-  let ts = paraTexts(p);
-  const full = ts.map(t => t.textContent).join('');
-  const ms = [...full.matchAll(RX)];
-  if (!ms.length) return;
-  for (const m of ms.reverse()) {
-    const key = m[1].trim().toLowerCase();
-    if (!(key in lookup)) continue;
-    const start = m.index, end = m.index + m[0].length;
-    let pos = 0, first = true;
-    for (const t of ts) {
-      const s = pos, e = pos + t.textContent.length; pos = e;
-      if (e <= start || s >= end) continue;
-      const a = Math.max(start, s) - s, b = Math.min(end, e) - s, txt = t.textContent;
-      t.textContent = first ? txt.slice(0, a) + lookup[key] + txt.slice(b) : txt.slice(0, a) + txt.slice(b);
-      t.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
-      first = false;
-    }
-  }
-  // Line breaks typed in a box become real line breaks in Word
-  for (const t of paraTexts(p)) {
-    if (!t.textContent.includes('\n')) continue;
-    const lines = t.textContent.split('\n'), doc = t.ownerDocument;
-    t.textContent = lines[0];
-    let after = t;
-    for (const line of lines.slice(1)) {
-      const br = doc.createElementNS(W, 'w:br'), nt = doc.createElementNS(W, 'w:t');
-      nt.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
-      nt.textContent = line;
-      after.after(br); br.after(nt); after = nt;
-    }
-  }
+async function fill(values) {
+  const look = {};
+  for (const f of cur.fields) look[f.name.toLowerCase()] = '';
+  for (const [k, v] of Object.entries(values)) look[k.toLowerCase()] = v ?? '';
+  const {out} = await edit(cur.buf, p => {
+    const c = replaceInPara(p, RX, m => { const k = m[1].trim().toLowerCase(); return k in look ? look[k] : null });
+    if (c) lineBreaks(p);
+    return c;
+  });
+  return out;
 }
 
-async function fill(buf, values) {
-  const {zip, parts} = await readZip(buf);
-  const lookup = {};
-  for (const [k, v] of Object.entries(values)) lookup[k.toLowerCase()] = v;
-  for (const f of cur.fields) if (!(f.name.toLowerCase() in lookup)) lookup[f.name.toLowerCase()] = '';
-  for (const {name, doc} of parts) {
-    for (const p of [...doc.getElementsByTagNameNS(W, 'p')]) fillPara(p, lookup);
-    zip.file(name, new XMLSerializer().serializeToString(doc));
-  }
-  return zip.generateAsync({type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
+/* ---------- finding placeholders automatically ---------- */
+const WORDS = ['Employee Full Name', 'Employee Name', 'Employee Number', 'Employee No', 'Employee ID', 'Payroll Number', 'Staff Number',
+  'Full Name', 'First Name', 'Last Name', 'Surname', 'Forename', 'Name', 'Address', 'Postcode', 'Post Code', 'Job Title',
+  'Salary', 'Bonus Amount', 'Amount', 'Start Date', 'End Date'];
+const WORD_RX = new RegExp('(?<![\\p{L}\\p{N}{])(' + WORDS.flatMap(w => [w, w.toUpperCase()]).map(w => w.replace(/ /g, '\\s+')).join('|') + ')(?![\\p{L}\\p{N}}])', 'gu');
+const BRACKET_RX = /\[\s*([^\[\]\n{}]{1,40}?)\s*\]|<<\s*([^<>\n{}]{1,40}?)\s*>>|«\s*([^«»\n{}]{1,40}?)\s*»/g;
+const nice = s => s.trim().replace(/\s+/g, ' ').toLowerCase().replace(/(^|\s)\p{L}/gu, c => c.toUpperCase());
+
+function isMarked(t) {
+  let r = t.parentNode; while (r && r.localName !== 'r') r = r.parentNode;
+  const pr = r && [...r.children].find(c => c.localName === 'rPr'); if (!pr) return false;
+  const hl = [...pr.children].find(c => c.localName === 'highlight');
+  if (hl && hl.getAttributeNS(W, 'val') !== 'none') return true;
+  const shd = [...pr.children].find(c => c.localName === 'shd');
+  const fill = shd?.getAttributeNS(W, 'fill')?.toUpperCase();
+  return !!fill && ['FFFF00', 'FFFF99', 'FFF2CC', 'FFE599', 'FFD966'].includes(fill);
 }
 
-/* ---------- file name ---------- */
+// Wrap highlighted text in {{ }} so it is treated like any other blank.
+function markHighlighted(p, skip, found) {
+  let changed = false, group = [];
+  const flush = () => {
+    const text = group.map(t => t.textContent).join(''), name = nice(text.replace(/[{}\[\]<>«»]/g, ''));
+    if (name && !/^\{\{.*\}\}$/.test(text.trim()) && name.length <= 60 && !skip.has(name.toLowerCase())) {
+      group[0].textContent = '{{' + name + '}}'; group.slice(1).forEach(t => t.textContent = '');
+      group[0].setAttributeNS(XMLNS, 'xml:space', 'preserve'); found.set(name.toLowerCase(), {name, how: 'highlighted'}); changed = true;
+    }
+    group = [];
+  };
+  for (const t of paraTexts(p)) { if (isMarked(t) && t.textContent.trim()) group.push(t); else if (group.length) flush() }
+  if (group.length) flush();
+  return changed;
+}
+
+async function autoBlanks(buf, skip) {
+  const found = new Map();
+  const add = (name, how) => { if (skip.has(name.toLowerCase())) { found.set('~' + name.toLowerCase(), {name, how, off: true}); return null } found.set(name.toLowerCase(), {name, how}); return '{{' + name + '}}' };
+  const {n, out} = await edit(buf, p => {
+    let c = markHighlighted(p, skip, found);
+    c = replaceInPara(p, BRACKET_RX, m => add(nice(m[1] || m[2] || m[3]), 'in brackets')) || c;
+    c = replaceInPara(p, WORD_RX, m => add(nice(m[1]), 'placeholder word')) || c;
+    return c;
+  }, 'arraybuffer');
+  return {buf: n ? out : buf, found: [...found.values()].filter((f, i, a) => !f.off || !a.some(g => !g.off && g.name.toLowerCase() === f.name.toLowerCase()))};
+}
+const skipped = name => new Set(JSON.parse(store.get('lf-skip:' + name, '[]')));
+function setSkipped(name, set) { store.set('lf-skip:' + name, JSON.stringify([...set])) }
+
+// Turn a word or phrase already in the letter into a {{blank}}.
+async function makeBlank(phrase, blankName) {
+  const q = phrase.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+  const rx = new RegExp('(?<![\\p{L}\\p{N}{])' + q + '(?![\\p{L}\\p{N}}])', 'gu');
+  return edit(templates.find(t => t.name === cur.name).buf, p => replaceInPara(p, rx, () => '{{' + blankName + '}}'), 'arraybuffer');
+}
+
+/* ---------- file names ---------- */
 const pattern = () => store.get('lf-pattern', DEFAULT_PATTERN) || DEFAULT_PATTERN;
 const patternFields = () => [...pattern().matchAll(/\{([^{}]+)\}/g)].map(m => m[1].trim()).filter(f => f.toLowerCase() !== 'letter');
-function fileName() {
-  const low = {}; for (const [k, v] of Object.entries(vals)) low[k.toLowerCase()] = v;
+function fileName(v) {
+  const low = {}; for (const [k, x] of Object.entries(v)) low[k.toLowerCase()] = x;
   const s = pattern().replace(/\{([^{}]+)\}/g, (_, k) => k.trim().toLowerCase() === 'letter' ? cur.letter : (low[k.trim().toLowerCase()] || ''))
-    .replace(/[<>:"/\\|?*\x00-\x1f]/g, '').replace(/\s+/g, ' ').trim().replace(/^\.+|\.+$/g, '');
+    .replace(/[\r\n]+/g, ' ').replace(/[<>:"/\\|?*\x00-\x1f]/g, '').replace(/\s+/g, ' ').trim().replace(/^\.+|\.+$/g, '');
   return s || 'letter';
 }
 
-/* ---------- screen ---------- */
-function today() { return new Date().toLocaleDateString('en-GB', {day: 'numeric', month: 'long', year: 'numeric'}) }
+/* ---------- values ---------- */
+const today = () => new Date().toLocaleDateString('en-GB', {day: 'numeric', month: 'long', year: 'numeric'});
 const DATE_NAMES = ['date', 'today', 'todays date', "today's date", 'letter date'];
 const BIG = /address|body|details|notes|paragraph|text/i;
+const blank = v => !String(v ?? '').trim();
+const filled = r => cur.fields.some(f => !blank(r[f.name]));
+function rowValues(r) { const v = {}; for (const f of cur.fields) v[f.name] = blank(r[f.name]) ? (all[f.name] ?? '') : r[f.name]; return v }
+const currentValues = () => mode === 'one' ? vals : rowValues(rows[sel] || {});
 
+/* ---------- screen ---------- */
 function renderList() {
   $('list').innerHTML = templates.length ? templates.map((t, i) =>
-    `<li class="${cur && cur.name === t.name ? 'on' : ''}"><button class="t" data-i="${i}">${esc(t.name.replace(/\.docx$/i, ''))}</button><button class="x" data-del="${i}" aria-label="Remove ${esc(t.name)}" title="Remove">×</button></li>`).join('')
+    `<li class="${cur && cur.name === t.name ? 'on' : ''}"><button class="t" data-i="${i}">${esc(t.name.replace(/\.docx$/i, '').replace(/_/g, ' '))}</button><button class="x" data-del="${i}" aria-label="Remove ${esc(t.name)}" title="Remove">×</button></li>`).join('')
     : '<li class="empty">No templates yet.</li>';
 }
 
 async function choose(name, keep) {
   const t = templates.find(t => t.name === name); if (!t) return;
-  const inDoc = await findFields(t.buf);
+  const auto = await autoBlanks(t.buf, skipped(name));
+  const inDoc = await findFields(auto.buf);
   const lowDoc = new Set(inDoc.map(f => f.toLowerCase()));
   const naming = new Set(patternFields().map(f => f.toLowerCase()));
   const extra = patternFields().filter(f => !lowDoc.has(f.toLowerCase()));
-  cur = {name, buf: t.buf, letter: name.replace(/\.docx$/i, ''), fields: [...extra, ...inDoc].map(f => ({
+  const changedTemplate = !cur || cur.name !== name;
+  cur = {name, buf: auto.buf, found: auto.found, letter: name.replace(/\.docx$/i, '').replace(/_/g, ' ').trim(), fields: [...inDoc, ...extra].map(f => ({
     name: f, inDoc: lowDoc.has(f.toLowerCase()), forName: naming.has(f.toLowerCase()), big: BIG.test(f)
   }))};
-  if (!keep) vals = {};
-  for (const f of cur.fields) if (vals[f.name] == null) vals[f.name] = DATE_NAMES.includes(f.name.toLowerCase()) ? today() : '';
+  if (!keep && changedTemplate) { vals = {}; all = {}; rows = [{}]; sel = 0 }
+  for (const f of cur.fields) if (DATE_NAMES.includes(f.name.toLowerCase())) { vals[f.name] ??= today(); all[f.name] ??= today() }
   store.set('lf-last', name);
-  renderList(); renderForm(); preview();
+  renderList(); renderForm(); preview(); snap();
+}
+
+const tabs = () => `<div class="tabs" role="tablist"><button role="tab" data-mode="one" aria-selected="${mode === 'one'}">One letter</button><button role="tab" data-mode="many" aria-selected="${mode === 'many'}">Many letters</button></div>`;
+
+function blanksTool(open) {
+  return `<details class="mk" ${open ? 'open' : ''}><summary>Add another blank</summary>
+    <p>Missed a placeholder? Type the word or phrase as it appears in the letter. Every place it appears becomes a blank.</p>
+    <label for="mkw">Word or phrase in the letter</label><input type="text" id="mkw" placeholder="e.g. Name">
+    <label for="mkn">Call the blank <small>(optional, same as above if empty)</small></label><input type="text" id="mkn" placeholder="e.g. Name">
+    <div class="row"><button class="alt" id="mkgo">Make blank</button><button class="alt" id="mksave">Save template as Word</button></div>
+    <div id="mkmsg" role="status"></div></details>`;
 }
 
 function renderForm() {
-  const f = cur.fields;
-  $('form').innerHTML = `<h2>${esc(cur.letter)}</h2>` +
-    (f.length ? '' : '<p class="empty">This template has no {{blanks}}.</p>') +
-    f.map((x, i) => {
-      const note = x.forName && !x.inDoc ? ' <small>file name only</small>' : x.forName ? ' <small>also in file name</small>' : '';
-      const tag = x.big ? `<textarea id="f${i}" data-k="${esc(x.name)}">${esc(vals[x.name])}</textarea>` : `<input type="text" id="f${i}" data-k="${esc(x.name)}" value="${esc(vals[x.name])}">`;
-      return `<label for="f${i}">${esc(x.name)}${note}</label>${tag}`;
-    }).join('') +
-    `<div class="name"><b>Saves as</b><span id="fname"></span></div>
-     <div class="row"><button class="go" id="pdf">Save PDF</button><button class="alt" id="word">Save Word file</button><button class="alt" id="clear">Clear</button></div>
-     <div id="msg" role="status"></div>
-     <details><summary>File name order</summary><label for="pat">Pattern (use {Letter} for the template's name)</label><input type="text" id="pat" value="${esc(pattern())}"></details>`;
-  $('fname').textContent = fileName() + '.pdf';
+  document.body.classList.toggle('many', mode === 'many');
+  const noBlanks = !cur.fields.some(f => f.inDoc);
+  let h = `<div class="top"><h2>${esc(cur.letter)}</h2>${tabs()}</div>`;
+  const on = cur.found.filter(f => !f.off), off = cur.found.filter(f => f.off);
+  if (on.length || off.length) h += `<div class="found"><span>Placeholders found:</span>${on.map(f => `<button class="chip" data-skip="${esc(f.name)}" title="Found as ${esc(f.how)}. Click if this is not a blank.">${esc(f.name)} <b aria-hidden="true">×</b><span class="sr">(not a blank)</span></button>`).join('')}${off.map(f => `<button class="chip off" data-unskip="${esc(f.name)}" title="Click to use this as a blank again">+ ${esc(f.name)}</button>`).join('')}</div>`;
+  if (noBlanks) h += `<p class="warn">No placeholders found in this letter. Use the box below to pick the words that should be filled in.</p>`;
+  h += mode === 'one' ? oneForm() : manyForm();
+  h += blanksTool(noBlanks);
+  h += `<details><summary>File name order</summary><label for="pat">Pattern (use {Letter} for the template's name)</label><input type="text" id="pat" value="${esc(pattern())}"></details>`;
+  $('form').innerHTML = h;
+  updateNames();
+}
+
+function oneForm() {
+  return cur.fields.map((x, i) => {
+    const note = x.forName && !x.inDoc ? ' <small>file name only</small>' : x.forName ? ' <small>also in file name</small>' : '';
+    const tag = x.big ? `<textarea id="f${i}" data-k="${esc(x.name)}">${esc(vals[x.name])}</textarea>` : `<input type="text" id="f${i}" data-k="${esc(x.name)}" value="${esc(vals[x.name])}">`;
+    return `<label for="f${i}">${esc(x.name)}${note}</label>${tag}`;
+  }).join('') +
+  `<div class="name"><b>Saves as</b><span id="fname"></span></div>
+   <div class="row"><button class="go" id="pdf">Save PDF</button><button class="alt" id="word">Save Word file</button><button class="alt" id="clear">Clear</button></div>
+   <div id="msg" role="status"></div>`;
+}
+
+function cell(f, r, i) {
+  const v = esc(rows[r][f.name]), ph = esc(all[f.name] || '');
+  return f.big ? `<textarea rows="1" id="c${r}_${i}" data-r="${r}" data-k="${esc(f.name)}" placeholder="${ph}" aria-label="${esc(f.name)} row ${r + 1}">${v}</textarea>`
+               : `<input type="text" id="c${r}_${i}" data-r="${r}" data-k="${esc(f.name)}" value="${v}" placeholder="${ph}" aria-label="${esc(f.name)} row ${r + 1}">`;
+}
+
+function manyForm() {
+  const F = cur.fields;
+  return `<p class="hint">One row per employee. Copy rows from Excel and paste them into the first box; columns go in the order shown. Or <label class="lnk" for="imp">import an Excel or CSV file<input type="file" id="imp" accept=".xlsx,.xls,.csv"></label> with these column headings.</p>
+  <div class="scroll"><table class="grid"><thead><tr><th>#</th>${F.map(f => `<th>${esc(f.name)}</th>`).join('')}<th></th></tr>
+  <tr class="all"><th>All</th>${F.map((f, i) => `<td><input type="text" id="a${i}" data-all="${esc(f.name)}" value="${esc(all[f.name])}" placeholder="Same for everyone" aria-label="${esc(f.name)} for everyone"></td>`).join('')}<td></td></tr></thead>
+  <tbody>${rows.map((r, ri) => `<tr class="${ri === sel ? 'sel' : ''}"><th><button class="num" data-sel="${ri}" title="Show in preview">${ri + 1}</button></th>${F.map((f, i) => `<td>${cell(f, ri, i)}</td>`).join('')}<td><button class="x" data-delrow="${ri}" aria-label="Remove row ${ri + 1}">×</button></td></tr>`).join('')}</tbody></table></div>
+  <div class="row"><button class="alt" id="addrow">+ Add employee</button><button class="alt" id="clearrows">Clear all</button></div>
+  <div class="name"><b>File names</b><ol id="names"></ol></div>
+  <div class="row"><button class="go" id="zip">Save all as PDFs (zip)</button></div>
+  <div id="msg" role="status"></div>`;
+}
+
+function updateNames() {
+  if (mode === 'one') { const n = $('fname'); if (n) n.textContent = fileName(vals) + '.pdf'; return }
+  const list = rows.map((r, i) => [r, i]).filter(([r]) => filled(r));
+  const ol = $('names'); if (!ol) return;
+  ol.innerHTML = list.length ? list.map(([r]) => `<li>${esc(fileName(rowValues(r)))}.pdf</li>`).join('') : '<li class="empty">Fill in a row to see its file name.</li>';
+  $('zip').textContent = `Save ${list.length || ''} PDF${list.length === 1 ? '' : 's'} (zip)`.replace('  ', ' ');
 }
 
 let timer;
+function later() { snap(); updateNames(); clearTimeout(timer); timer = setTimeout(preview, 350) }
+
 function onInput(e) {
-  const k = e.target.dataset.k;
-  if (k != null) { vals[k] = e.target.value; $('fname').textContent = fileName() + '.pdf'; snap(); clearTimeout(timer); timer = setTimeout(preview, 350); }
-  if (e.target.id === 'pat') { store.set('lf-pattern', e.target.value); choose(cur.name, true).then(() => $('pat').focus()); }
+  const el = e.target, k = el.dataset.k;
+  if (el.dataset.all != null) { all[el.dataset.all] = el.value; document.querySelectorAll(`[data-r][data-k="${CSS.escape(el.dataset.all)}"]`).forEach(c => c.placeholder = el.value); return later() }
+  if (k != null && el.dataset.r != null) { rows[+el.dataset.r][k] = el.value; if (+el.dataset.r !== sel) selectRow(+el.dataset.r); return later() }
+  if (k != null) { vals[k] = el.value; return later() }
+  if (el.id === 'pat') { store.set('lf-pattern', el.value); choose(cur.name, true).then(() => { const p = $('pat'); p.closest('details').open = true; p.focus() }) }
 }
 
-let previewRun = 0;
+function selectRow(i) {
+  sel = i;
+  document.querySelectorAll('.grid tbody tr').forEach((tr, j) => tr.classList.toggle('sel', j === i));
+  preview();
+}
+
+// Paste a block copied from Excel into the grid
+function onPaste(e) {
+  const el = e.target; if (el.dataset.r == null) return;
+  const text = e.clipboardData?.getData('text/plain') || '';
+  if (!/[\t\n]/.test(text.trim())) return;
+  e.preventDefault();
+  let lines = parseTSV(text);
+  const F = cur.fields.map(f => f.name);
+  let cols = null;
+  const head = lines[0].map(h => h.trim().toLowerCase());
+  if (head.filter(h => F.some(f => f.toLowerCase() === h)).length >= Math.min(2, F.length)) { cols = head.map(h => F.find(f => f.toLowerCase() === h) || null); lines = lines.slice(1) }
+  const r0 = +el.dataset.r, c0 = cols ? 0 : F.indexOf(el.dataset.k);
+  lines.forEach((line, i) => {
+    const r = r0 + i; rows[r] ??= {};
+    line.forEach((v, j) => { const f = cols ? cols[j] : F[c0 + j]; if (f) rows[r][f] = v.trim() });
+  });
+  renderForm(); later();
+  msg(`Pasted ${lines.length} row${lines.length === 1 ? '' : 's'}.`, 'ok');
+}
+
+function parseTSV(text) {
+  const out = []; let row = [], cellv = '', q = false;
+  text = text.replace(/\r\n?/g, '\n').replace(/\n$/, '');
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"' && text[i + 1] === '"') { cellv += '"'; i++ } else if (c === '"') q = false; else cellv += c }
+    else if (c === '"' && cellv === '') q = true;
+    else if (c === '\t') { row.push(cellv); cellv = '' }
+    else if (c === '\n') { row.push(cellv); out.push(row); row = []; cellv = '' }
+    else cellv += c;
+  }
+  row.push(cellv); out.push(row);
+  return out.filter(r => r.some(v => v.trim()));
+}
+
+async function importSheet(file) {
+  if (!window.XLSX) return msg('Could not load the spreadsheet reader. Copy and paste the rows instead.', 'err');
+  const wb = XLSX.read(await file.arrayBuffer());
+  const data = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {header: 1, raw: false, defval: ''});
+  const head = (data[0] || []).map(h => String(h).trim().toLowerCase());
+  const F = cur.fields.map(f => f.name);
+  const cols = head.map(h => F.find(f => f.toLowerCase() === h) || null);
+  if (!cols.some(Boolean)) return msg('No column headings matched. The first row needs headings like: ' + F.join(', '), 'err');
+  rows = data.slice(1).filter(r => r.some(v => String(v).trim())).map(r => { const o = {}; cols.forEach((f, j) => { if (f) o[f] = String(r[j] ?? '').trim() }); return o });
+  if (!rows.length) rows = [{}];
+  sel = 0; renderForm(); later();
+  const missing = F.filter(f => !cols.includes(f));
+  msg(`Imported ${rows.length} row${rows.length === 1 ? '' : 's'}.` + (missing.length ? ' Not in the file: ' + missing.join(', ') + '.' : ''), 'ok');
+}
+
+/* ---------- floating pictures (letterheads, logos, footers) ---------- */
+// The preview library puts floating pictures in the text flow. So before drawing, take them out,
+// leave a bookmark where each one was, and afterwards place each picture where Word puts it.
+const NS = {
+  wp: 'http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing',
+  a: 'http://schemas.openxmlformats.org/drawingml/2006/main',
+  r: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
+  mc: 'http://schemas.openxmlformats.org/markup-compatibility/2006'
+};
+const MIME = {png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', bmp: 'image/bmp', webp: 'image/webp', svg: 'image/svg+xml'};
+const kid = (el, name) => el && [...el.children].find(c => c.localName === name);
+const num = v => +(v || 0);
+
+async function forDisplay(blob) {
+  const zip = await JSZip.loadAsync(blob);
+  const floats = [];
+  let seq = 0;
+  // page size and margins (twips → pt)
+  const docXml = new DOMParser().parseFromString(await zip.file('word/document.xml').async('string'), 'application/xml');
+  const sp = [...docXml.getElementsByTagNameNS(W, 'sectPr')].pop();
+  const g = (el, a) => num(el?.getAttributeNS(W, a)) / 20;
+  const pgSz = kid(sp, 'pgSz'), pgMar = kid(sp, 'pgMar');
+  const page = {w: g(pgSz, 'w') || 595, h: g(pgSz, 'h') || 842, l: g(pgMar, 'left'), r: g(pgMar, 'right'), t: g(pgMar, 'top'), b: g(pgMar, 'bottom')};
+
+  for (const name of Object.keys(zip.files).filter(n => PARTS.test(n))) {
+    const doc = name === 'word/document.xml' ? docXml : new DOMParser().parseFromString(await zip.file(name).async('string'), 'application/xml');
+    const anchors = [...doc.getElementsByTagNameNS(NS.wp, 'anchor')];
+    if (!anchors.length) continue;
+    const relsFile = zip.file(name.replace(/^word\//, 'word/_rels/') + '.rels');
+    const rels = {};
+    if (relsFile) for (const r of new DOMParser().parseFromString(await relsFile.async('string'), 'application/xml').getElementsByTagName('Relationship')) rels[r.getAttribute('Id')] = r.getAttribute('Target');
+    let changed = false;
+    for (const an of anchors) {
+      // Pictures that push text aside (like a signature) are drawn fine already; only move free-floating ones.
+      if (!kid(an, 'wrapNone')) continue;
+      const pics = [];
+      const ext = kid(an, 'extent'), W0 = num(ext?.getAttribute('cx')) / 12700, H0 = num(ext?.getAttribute('cy')) / 12700;
+      // Pictures, including ones grouped together, with their place inside the anchor
+      const walk = (el, tx) => {
+        for (const c of el.children) {
+          if (c.localName === 'pic') {
+            const blip = c.getElementsByTagNameNS(NS.a, 'blip')[0], xf = c.getElementsByTagNameNS(NS.a, 'xfrm')[0];
+            const off = kid(xf, 'off'), ex = kid(xf, 'ext');
+            const box = tx && off && ex ? tx(num(off.getAttribute('x')), num(off.getAttribute('y')), num(ex.getAttribute('cx')), num(ex.getAttribute('cy'))) : {x: 0, y: 0, w: W0, h: H0};
+            pics.push({rid: blip?.getAttributeNS(NS.r, 'embed'), ...box});
+          } else if (c.localName === 'wgp' || c.localName === 'grpSp') {
+            const gp = kid(c, 'grpSpPr'), xf = kid(gp, 'xfrm');
+            const o = kid(xf, 'off'), e = kid(xf, 'ext'), co = kid(xf, 'chOff'), ce = kid(xf, 'chExt');
+            const [ox, oy, ex, ey, cx, cy, cw, ch] = [o?.getAttribute('x'), o?.getAttribute('y'), e?.getAttribute('cx'), e?.getAttribute('cy'), co?.getAttribute('x'), co?.getAttribute('y'), ce?.getAttribute('cx'), ce?.getAttribute('cy')].map(num);
+            const sx = cw ? ex / cw : 1, sy = ch ? ey / ch : 1;
+            const base = tx || ((x, y, w, h) => ({x: x / 12700, y: y / 12700, w: w / 12700, h: h / 12700}));
+            const inner = (x, y, w, h) => base((tx ? ox : 0) + (x - cx) * sx, (tx ? oy : 0) + (y - cy) * sy, w * sx, h * sy);
+            walk(c, inner);
+          } else if (['graphic', 'graphicData'].includes(c.localName)) walk(c, tx);
+        }
+      };
+      walk(an, null);
+      const imgs = [];
+      for (const p of pics) {
+        const target = rels[p.rid]; if (!target) continue;
+        const path = target.startsWith('/') ? target.slice(1) : 'word/' + target.replace(/^\.\//, '');
+        const f = zip.file(path), ext2 = path.split('.').pop().toLowerCase();
+        if (!f || !MIME[ext2]) continue;
+        imgs.push({...p, src: `data:${MIME[ext2]};base64,` + await f.async('base64')});
+      }
+      if (!imgs.length) continue;
+      const ph = kid(an, 'positionH'), pv = kid(an, 'positionV');
+      const pos = el => ({from: el?.getAttribute('relativeFrom') || 'column', off: num(kid(el, 'posOffset')?.textContent) / 12700, align: kid(el, 'align')?.textContent});
+      const id = '_lf' + (++seq) + '_' + Math.random().toString(36).slice(2, 7);
+      floats.push({id, h: pos(ph), v: pos(pv), w: W0, hgt: H0, behind: an.getAttribute('behindDoc') === '1', imgs});
+      // swap the drawing for a bookmark
+      let run = an; while (run && !(run.localName === 'r' && run.namespaceURI === W)) run = run.parentNode;
+      let drop = an; while (drop.parentNode && drop.parentNode !== run) drop = drop.parentNode;
+      let alt = an; while (alt && alt.localName !== 'AlternateContent') alt = alt.parentNode;
+      if (alt && run && run.contains(alt)) drop = alt;
+      if (!run || !run.parentNode) continue;
+      const bm = doc.createElementNS(W, 'w:bookmarkStart');
+      bm.setAttributeNS(W, 'w:id', String(900000 + seq)); bm.setAttributeNS(W, 'w:name', id);
+      run.parentNode.insertBefore(bm, run);
+      drop.remove();
+      changed = true;
+    }
+    if (changed) zip.file(name, new XMLSerializer().serializeToString(doc));
+  }
+  return {blob: floats.length ? await zip.generateAsync({type: 'blob'}) : blob, floats, page};
+}
+
+function placeFloats(root, {floats, page}) {
+  const PT = 96 / 72;
+  for (const sec of root.querySelectorAll('section.docx')) { sec.style.position = 'relative'; sec.style.zIndex = '0'; sec.style.overflow = 'hidden' }
+  let layer = 0;
+  for (const f of floats) {
+    const mark = root.querySelector('#' + CSS.escape(f.id));
+    const sec = mark?.closest('section.docx'); if (!sec) continue;
+    const sr = sec.getBoundingClientRect();
+    const para = mark.closest('p') || mark.parentElement;
+    const pr = para.getBoundingClientRect();
+    const zoom = sr.width / sec.offsetWidth || 1;
+    const area = (from, isH) => isH
+      ? (from === 'page' ? [0, page.w] : from === 'leftMargin' ? [0, page.l] : from === 'rightMargin' ? [page.w - page.r, page.r] : [page.l, page.w - page.l - page.r])
+      : (from === 'page' ? [0, page.h] : from === 'topMargin' ? [0, page.t] : from === 'bottomMargin' ? [page.h - page.b, page.b]
+         : from === 'margin' ? [page.t, page.h - page.t - page.b] : [(pr.top - sr.top) / zoom / PT, 0]);
+    const at = (p, size, isH) => {
+      const [start, len] = area(p.from, isH);
+      if (p.align === 'center') return start + (len - size) / 2;
+      if (p.align === 'right' || p.align === 'bottom' || p.align === 'outside') return start + len - size;
+      if (p.align === 'left' || p.align === 'top' || p.align === 'inside') return start;
+      return start + p.off;
+    };
+    const x = at(f.h, f.w, true), y = at(f.v, f.hgt, false);
+    for (const im of f.imgs) {
+      const el = document.createElement('img');
+      el.src = im.src; el.alt = '';
+      el.style.cssText = `position:absolute;left:${x + im.x}pt;top:${y + im.y}pt;width:${im.w}pt;height:${im.h}pt;z-index:${f.behind ? -900 + layer++ : 100 + layer++};pointer-events:none;max-width:none`;
+      el.dataset.behind = f.behind ? '1' : '';
+      sec.appendChild(el);
+    }
+  }
+  return Promise.all([...root.querySelectorAll('section.docx > img')].map(i => i.decode?.().catch(() => {})));
+}
+
+/* ---------- preview ---------- */
+const RENDER = {className: 'docx', inWrapper: true, breakPages: true, ignoreLastRenderedPageBreak: true, renderHeaders: true, renderFooters: true, experimental: true, useBase64URL: true};
+let run = 0;
 async function preview() {
   if (!cur) return;
-  const run = ++previewRun;
+  const me = ++run;
   try {
-    const blob = await fill(cur.buf, vals);
-    if (run !== previewRun) return;
-    filledBlob = blob;
-    const box = document.createElement('div');
-    await docx.renderAsync(blob, box, null, {className: 'docx', inWrapper: true, breakPages: true, ignoreLastRenderedPageBreak: true, renderHeaders: true, renderFooters: true, experimental: true, useBase64URL: true});
-    if (run !== previewRun) return;
+    const shown = await forDisplay(await fill(currentValues()));
+    if (me !== run) return;
+    const box = document.createElement('div'); box.className = 'staging';
+    document.body.appendChild(box);
+    await docx.renderAsync(shown.blob, box, null, RENDER);
+    await placeFloats(box, shown);
+    box.remove(); box.className = '';
+    if (me !== run) return;
     const prev = $('prev'), top = prev.scrollTop;
     prev.replaceChildren(box); fit(); prev.scrollTop = top;
   } catch (err) {
     $('prev').innerHTML = `<p class="empty">Could not show this template: ${esc(err.message || err)}</p>`;
   }
 }
-
 function fit() {
   const prev = $('prev'), box = prev.firstElementChild, pg = prev.querySelector('section.docx');
   if (!box || !pg) return;
@@ -297,68 +636,135 @@ function fit() {
 }
 new ResizeObserver(fit).observe($('prev'));
 
-function msg(text, kind) { const m = $('msg'); if (m) { m.textContent = text; m.className = kind || '' } }
-
-async function save(filename, data) {
-  if (!downloads) { msg('Saving files is not available in this view. Open the page on claude.ai to save.', 'err'); return }
-  try { await downloads.save({filename, data}); msg('Saved ' + filename, 'ok') }
-  catch (e) { msg(e.code === 'declined' ? 'Not saved.' : 'Could not save: ' + (e.message || e.code), e.code === 'declined' ? '' : 'err') }
-}
-
-async function makePdf() {
-  // Render the filled letter at full size off screen, then photograph each page into the PDF.
+/* ---------- making PDFs ---------- */
+async function makePdf(blob) {
   const stage = $('stage'); stage.replaceChildren();
-  await docx.renderAsync(filledBlob || await fill(cur.buf, vals), stage, null, {className: 'docx', inWrapper: false, breakPages: true, ignoreLastRenderedPageBreak: true, renderHeaders: true, renderFooters: true, experimental: true, useBase64URL: true});
+  const shown = await forDisplay(blob);
+  await docx.renderAsync(shown.blob, stage, null, {...RENDER, inWrapper: false});
+  await placeFloats(stage, shown);
   const pages = [...stage.querySelectorAll('section.docx')];
   const {jsPDF} = window.jspdf;
   let pdf = null;
   for (const pg of pages) {
     pg.style.margin = '0'; pg.style.boxShadow = 'none'; pg.style.background = '#fff';
     const pw = pg.offsetWidth, ph = parseFloat(pg.style.minHeight) * (pg.style.minHeight.endsWith('pt') ? 96 / 72 : 1) || pw * 1.4142;
-    const canvas = await html2canvas(pg, {scale: 2, backgroundColor: '#fff', useCORS: true, logging: false});
-    const mmW = pw * 25.4 / 96, mmH = ph * 25.4 / 96;
-    const sliceH = Math.round(ph * 2);
+    // Draw the floating pictures ourselves, behind or in front of the text, so their order is always right.
+    const fl = [...pg.querySelectorAll(':scope > img')];
+    fl.forEach(i => i.style.visibility = 'hidden'); pg.style.background = 'transparent';
+    const text = await html2canvas(pg, {scale: 2, backgroundColor: null, useCORS: true, logging: false});
+    const canvas = document.createElement('canvas'); canvas.width = text.width; canvas.height = text.height;
+    const cx = canvas.getContext('2d'), k = text.width / pw * 96 / 72;
+    cx.fillStyle = '#fff'; cx.fillRect(0, 0, canvas.width, canvas.height);
+    const drawImg = i => cx.drawImage(i, parseFloat(i.style.left) * k, parseFloat(i.style.top) * k, parseFloat(i.style.width) * k, parseFloat(i.style.height) * k);
+    fl.filter(i => i.dataset.behind).forEach(drawImg);
+    cx.drawImage(text, 0, 0);
+    fl.filter(i => !i.dataset.behind).forEach(drawImg);
+    const mmW = pw * 25.4 / 96, mmH = ph * 25.4 / 96, sliceH = Math.round(ph * 2);
     for (let y = 0; y < canvas.height - 4; y += sliceH) {
       const c = document.createElement('canvas'); c.width = canvas.width; c.height = Math.min(sliceH, canvas.height - y);
       const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(canvas, 0, -y);
-      if (!pdf) pdf = new jsPDF({unit: 'mm', format: [mmW, mmH], orientation: mmW > mmH ? 'l' : 'p'});
+      if (!pdf) pdf = new jsPDF({unit: 'mm', format: [mmW, mmH], orientation: mmW > mmH ? 'l' : 'p', compress: true});
       else pdf.addPage([mmW, mmH], mmW > mmH ? 'l' : 'p');
-      pdf.addImage(c.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, mmW, mmW * c.height / c.width);
+      pdf.addImage(c.toDataURL('image/jpeg', 0.9), 'JPEG', 0, 0, mmW, mmW * c.height / c.width);
     }
   }
   stage.replaceChildren();
   return pdf.output('blob');
 }
 
-function missingCheck() {
-  const miss = cur.fields.filter(f => !String(vals[f.name] || '').trim()).map(f => f.name);
-  return miss.length ? 'Still blank: ' + miss.join(', ') + '. ' : '';
+function msg(text, kind, id = 'msg') { const m = $(id); if (m) { m.textContent = text; m.className = kind || '' } }
+
+async function save(filename, data, id = 'msg') {
+  if (!downloads && !window.claude) {
+    const a = document.createElement('a'), url = URL.createObjectURL(data);
+    a.href = url; a.download = filename; document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    return msg('Saved ' + filename + ' to your Downloads', 'ok', id);
+  }
+  if (!downloads) return msg('Saving files only works when this page is opened on claude.ai.', 'err', id);
+  try { await downloads.save({filename, data}); msg('Saved ' + filename, 'ok', id) }
+  catch (e) { msg(e.code === 'declined' ? 'Not saved.' : 'Could not save: ' + (e.message || e.code), e.code === 'declined' ? '' : 'err', id) }
+}
+
+function confirmTwice(b, warning) {
+  if (!warning || b.dataset.sure === '1') { delete b.dataset.sure; return true }
+  b.dataset.sure = '1'; msg(warning + ' Press again to save anyway.', 'err');
+  setTimeout(() => delete b.dataset.sure, 5000);
+  return false;
+}
+
+async function busy(b, fn) {
+  b.disabled = true; const label = b.textContent; b.textContent = 'Working…';
+  try { await fn() } catch (err) { msg('Something went wrong: ' + (err.message || err), 'err') }
+  b.disabled = false; b.textContent = label; updateNames();
+}
+
+async function saveMany(b) {
+  const list = rows.filter(filled);
+  if (!list.length) return msg('Fill in at least one row first.', 'err');
+  const gaps = list.map((r, i) => [i + 1, cur.fields.filter(f => blank(rowValues(r)[f.name])).map(f => f.name)]).filter(([, m]) => m.length);
+  if (!confirmTwice(b, gaps.length ? `Some blanks are empty (${gaps.slice(0, 3).map(([i, m]) => 'row ' + i + ': ' + m.join(', ')).join('; ')}${gaps.length > 3 ? '…' : ''}).` : '')) return;
+  await busy(b, async () => {
+    const zip = new JSZip(), used = new Set();
+    for (let i = 0; i < list.length; i++) {
+      msg(`Making letter ${i + 1} of ${list.length}…`);
+      const v = rowValues(list[i]);
+      let n = fileName(v), k = 2; while (used.has(n.toLowerCase())) n = fileName(v) + ` (${k++})`; used.add(n.toLowerCase());
+      zip.file(n + '.pdf', await makePdf(await fill(v)));
+    }
+    msg('Packing…');
+    await save(`${cur.letter} - ${list.length} letter${list.length === 1 ? '' : 's'}.zip`, await zip.generateAsync({type: 'blob'}));
+  });
 }
 
 let armed = '';
 async function onClick(e) {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.i) return choose(templates[+b.dataset.i].name);
+  if (b.dataset.mode) { if (mode !== b.dataset.mode) { mode = b.dataset.mode; if (mode === 'many' && !rows.some(filled) && cur.fields.length && Object.values(vals).some(v => !blank(v))) { rows = [{...vals}] } renderForm(); preview(); snap() } return }
+  if (b.dataset.sel) return selectRow(+b.dataset.sel);
+  if (b.dataset.skip || b.dataset.unskip) { const s = skipped(cur.name), k = (b.dataset.skip || b.dataset.unskip).toLowerCase(); b.dataset.skip ? s.add(k) : s.delete(k); setSkipped(cur.name, s); return choose(cur.name, true) }
+  if (b.dataset.delrow) { rows.splice(+b.dataset.delrow, 1); if (!rows.length) rows = [{}]; sel = Math.min(sel, rows.length - 1); renderForm(); return later() }
   if (b.dataset.del) {
     const t = templates[+b.dataset.del];
     if (armed !== t.name) { armed = t.name; b.textContent = '?'; b.title = 'Tap again to remove'; setTimeout(() => { armed = ''; renderList() }, 2500); return }
     await idb('readwrite', s => s.delete(t.name));
-    templates = templates.filter(x => x !== t);
+    templates = templates.filter(x => x !== t); armed = '';
     if (cur && cur.name === t.name) { cur = null; $('form').innerHTML = '<p class="empty">Pick a template.</p>'; $('prev').innerHTML = '' }
-    armed = ''; renderList(); return;
+    return renderList();
   }
-  if (b.id === 'clear') { vals = {}; return choose(cur.name) }
+  if (b.id === 'addrow') { rows.push({}); renderForm(); const c = $(`c${rows.length - 1}_0`); c?.focus(); return snap() }
+  if (b.id === 'clearrows') { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to clear'; setTimeout(() => { delete b.dataset.sure; b.textContent = 'Clear all' }, 3000); return } rows = [{}]; sel = 0; renderForm(); return later() }
+  if (b.id === 'clear') { vals = {}; return choose(cur.name, true).then(() => { vals = {}; for (const f of cur.fields) if (DATE_NAMES.includes(f.name.toLowerCase())) vals[f.name] = today(); renderForm(); later() }) }
+  if (b.id === 'zip') return saveMany(b);
   if (b.id === 'pdf' || b.id === 'word') {
-    const warn = missingCheck();
-    if (warn && b.dataset.sure !== '1') { b.dataset.sure = '1'; msg(warn + 'Press again to save anyway.', 'err'); setTimeout(() => delete b.dataset.sure, 4000); return }
-    delete b.dataset.sure;
-    b.disabled = true; const label = b.textContent; b.textContent = 'Working…'; msg('');
-    try {
-      if (b.id === 'word') await save(fileName() + '.docx', await fill(cur.buf, vals));
-      else { filledBlob = await fill(cur.buf, vals); await save(fileName() + '.pdf', await makePdf()) }
-    } catch (err) { msg('Something went wrong: ' + (err.message || err), 'err') }
-    b.disabled = false; b.textContent = label;
+    const miss = cur.fields.filter(f => blank(vals[f.name])).map(f => f.name);
+    if (!confirmTwice(b, miss.length ? 'Still blank: ' + miss.join(', ') + '.' : '')) return;
+    return busy(b, async () => {
+      const filledDoc = await fill(vals);
+      if (b.id === 'word') await save(fileName(vals) + '.docx', filledDoc);
+      else await save(fileName(vals) + '.pdf', await makePdf(filledDoc));
+    });
   }
+  if (b.id === 'mkgo') {
+    const w = $('mkw').value.trim(), n = ($('mkn').value.trim() || w).replace(/[{}]/g, '');
+    if (!w) return msg('Type a word or phrase from the letter.', 'err', 'mkmsg');
+    const {n: count, out} = await makeBlank(w, n);
+    if (!count) return msg(`Couldn't find "${w}" in the letter. Check the spelling and capitals.`, 'err', 'mkmsg');
+    await storeTemplate(cur.name, out);
+    await choose(cur.name, true);
+    const d = document.querySelector('details.mk'); d.open = true; $('mkw').focus();
+    return msg(`"${w}" is now the blank {{${n}}} in ${count} place${count === 1 ? '' : 's'}.`, 'ok', 'mkmsg');
+  }
+  if (b.id === 'mksave') {
+    await save(cur.letter + ' (with blanks).docx', new Blob([cur.buf]), 'mkmsg');
+  }
+}
+
+async function storeTemplate(name, buf) {
+  templates = templates.filter(t => t.name !== name).concat({name, buf});
+  templates.sort((a, b) => a.name.localeCompare(b.name));
+  await idb('readwrite', s => s.put({name, buf}));
 }
 
 async function addFiles(files) {
@@ -368,20 +774,17 @@ async function addFiles(files) {
     const buf = await f.arrayBuffer();
     try { await JSZip.loadAsync(buf) } catch { bad++; continue }
     const name = f.name.replace(/[<>:"/\\|?*]/g, '');
-    templates = templates.filter(t => t.name !== name).concat({name, buf});
-    await idb('readwrite', s => s.put({name, buf}));
+    await storeTemplate(name, buf);
     last = name;
   }
-  templates.sort((a, b) => a.name.localeCompare(b.name));
   renderList();
-  if (last) choose(last);
-  if (bad) alertBox(bad + ' file(s) skipped: only Word .docx files work (not .doc or PDF).');
+  if (last) await choose(last);
+  if (bad) { const h = document.querySelector('.hint'); h.textContent = bad + ' file(s) skipped: only Word .docx files work (not .doc or PDF).'; h.style.color = 'var(--claret)' }
 }
-function alertBox(t) { const h = document.querySelector('.hint'); h.textContent = t; h.style.color = 'var(--claret)' }
 
-/* ---------- keep typed values across page updates ---------- */
+/* ---------- keep typing across page updates ---------- */
 const hot = window.claude?.hot;
-function snap() { hot?.snapshot?.(() => ({name: cur?.name, vals})) }
+function snap() { hot?.snapshot?.(() => ({name: cur?.name, mode, vals, all, rows, sel})) }
 
 async function start(saved) {
   const stored = await idb('readonly', s => s.getAll()) || [];
@@ -389,19 +792,27 @@ async function start(saved) {
   if (!templates.length) templates.push({name: 'Example Letter.docx', buf: await makeExample()});
   templates.sort((a, b) => a.name.localeCompare(b.name));
   renderList();
-  if (saved?.name && templates.some(t => t.name === saved.name)) { vals = saved.vals || {}; choose(saved.name, true) }
-  else choose(templates.some(t => t.name === store.get('lf-last')) ? store.get('lf-last') : templates[0].name);
+  if (saved?.name && templates.some(t => t.name === saved.name)) {
+    ({mode = 'one', vals = {}, all = {}, rows = [{}], sel = 0} = saved);
+    if (!rows.length) rows = [{}];
+    cur = {name: saved.name};
+    await choose(saved.name, true);
+  } else await choose(templates.some(t => t.name === store.get('lf-last')) ? store.get('lf-last') : templates[0].name);
 }
 
 document.addEventListener('input', onInput);
 document.addEventListener('click', onClick);
-$('pick').addEventListener('change', e => { addFiles(e.target.files); e.target.value = '' });
+document.addEventListener('paste', onPaste);
+document.addEventListener('change', e => {
+  if (e.target.id === 'pick') { addFiles(e.target.files); e.target.value = '' }
+  if (e.target.id === 'imp') { const f = e.target.files[0]; e.target.value = ''; if (f) importSheet(f).catch(err => msg('Could not read that file: ' + (err.message || err), 'err')) }
+});
+document.addEventListener('focusin', e => { const r = e.target.dataset?.r; if (r != null && +r !== sel) selectRow(+r) });
 const drop = $('drop');
 ['dragenter', 'dragover'].forEach(n => drop.addEventListener(n, e => { e.preventDefault(); drop.classList.add('over') }));
 ['dragleave', 'drop'].forEach(n => drop.addEventListener(n, e => { e.preventDefault(); drop.classList.remove('over') }));
-drop.addEventListener('drop', e => addFiles(e.dataTransfer.files));
 document.addEventListener('dragover', e => e.preventDefault());
-document.addEventListener('drop', e => { e.preventDefault(); if (e.dataTransfer?.files?.length) addFiles(e.dataTransfer.files) });
+document.addEventListener('drop', e => { e.preventDefault(); const fs = [...(e.dataTransfer?.files || [])]; if (!fs.length) return; const sheet = fs.find(f => /\.(xlsx|xls|csv)$/i.test(f.name)); if (sheet && cur && mode === 'many') importSheet(sheet); else addFiles(fs) });
 
 window.claude?.use?.('downloads').then(d => { downloads = d }).catch(() => {});
 if (!window.JSZip || !window.docx || !window.jspdf) $('form').innerHTML = '<p class="empty">Could not load. Check your internet connection and reload.</p>';
