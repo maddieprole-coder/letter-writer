@@ -232,13 +232,14 @@ function lineBreaks(p) {
   }
 }
 
-async function edit(buf, fn, type = 'blob') {
+async function edit(buf, fn, type = 'blob', after) {
   const {zip, parts} = await readZip(buf);
   let n = 0;
   for (const {name, doc} of parts) {
     for (const p of [...doc.getElementsByTagNameNS(W, 'p')]) if (fn(p)) n++;
     zip.file(name, new XMLSerializer().serializeToString(doc));
   }
+  if (after) await after(zip);
   return {n, out: await zip.generateAsync({type, mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'})};
 }
 
@@ -267,8 +268,44 @@ async function fill(values) {
     const c = replaceInPara(p, RX, m => { const k = m[1].trim().toLowerCase(); return k in look ? look[k] : null });
     if (c) lineBreaks(p);
     return c;
-  });
+  }, 'blob', setAuthor);
   return out;
+}
+
+/* ---------- author of the Word file ---------- */
+const author = () => store.get('lf-author', 'Maddie Prole');
+const CORE_NS = {cp: 'http://schemas.openxmlformats.org/package/2006/metadata/core-properties', dc: 'http://purl.org/dc/elements/1.1/', dcterms: 'http://purl.org/dc/terms/', xsi: 'http://www.w3.org/2001/XMLSchema-instance'};
+async function setAuthor(zip) {
+  const who = author().trim(); if (!who) return;
+  const now = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
+  let path = 'docProps/core.xml';
+  const rels = zip.file('_rels/.rels') && new DOMParser().parseFromString(await zip.file('_rels/.rels').async('string'), 'application/xml');
+  const rel = rels && [...rels.getElementsByTagName('Relationship')].find(r => /core-properties$/.test(r.getAttribute('Type')));
+  if (rel) path = rel.getAttribute('Target').replace(/^\//, '');
+  let doc;
+  if (zip.file(path)) doc = new DOMParser().parseFromString(await zip.file(path).async('string'), 'application/xml');
+  else {
+    doc = new DOMParser().parseFromString(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="${CORE_NS.cp}" xmlns:dc="${CORE_NS.dc}" xmlns:dcterms="${CORE_NS.dcterms}" xmlns:xsi="${CORE_NS.xsi}"/>`, 'application/xml');
+    if (rels) {
+      const r = rels.createElementNS(rels.documentElement.namespaceURI, 'Relationship');
+      r.setAttribute('Id', 'rIdLfCore'); r.setAttribute('Type', 'http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties'); r.setAttribute('Target', path);
+      rels.documentElement.appendChild(r); zip.file('_rels/.rels', new XMLSerializer().serializeToString(rels));
+    }
+    const ct = new DOMParser().parseFromString(await zip.file('[Content_Types].xml').async('string'), 'application/xml');
+    const o = ct.createElementNS(ct.documentElement.namespaceURI, 'Override');
+    o.setAttribute('PartName', '/' + path); o.setAttribute('ContentType', 'application/vnd.openxmlformats-package.core-properties+xml');
+    ct.documentElement.appendChild(o); zip.file('[Content_Types].xml', new XMLSerializer().serializeToString(ct));
+  }
+  const root = doc.documentElement;
+  const put = (ns, tag, text, typed) => {
+    let el = [...root.children].find(c => c.namespaceURI === CORE_NS[ns] && c.localName === tag);
+    if (!el) { el = doc.createElementNS(CORE_NS[ns], ns + ':' + tag); root.appendChild(el) }
+    if (typed) el.setAttributeNS(CORE_NS.xsi, 'xsi:type', 'dcterms:W3CDTF');
+    el.textContent = text;
+  };
+  put('dc', 'creator', who); put('cp', 'lastModifiedBy', who);
+  put('dcterms', 'created', now, true); put('dcterms', 'modified', now, true);
+  zip.file(path, new XMLSerializer().serializeToString(doc));
 }
 
 /* ---------- finding placeholders automatically ---------- */
@@ -446,7 +483,8 @@ function renderForm() {
   if (noBlanks) h += `<p class="warn">No placeholders found in this letter. Use the box below to pick the words that should be filled in.</p>`;
   h += mode === 'one' ? oneForm() : manyForm();
   h += blanksTool(noBlanks);
-  h += `<details><summary>File name order</summary><label for="pat">Pattern (use {Letter} for the template's name)</label><input type="text" id="pat" value="${esc(pattern())}"></details>`;
+  h += `<details><summary>File name order and author</summary><label for="pat">Pattern (use {Letter} for the template's name)</label><input type="text" id="pat" value="${esc(pattern())}">
+    <label for="author">Author of the Word files</label><input type="text" id="author" value="${esc(author())}"></details>`;
   $('form').innerHTML = h;
   updateNames();
 }
@@ -459,7 +497,7 @@ function oneForm() {
   }).join('') +
   mailPanel() +
   `<div class="name"><b>Saves as</b><span id="fname"></span><span id="mailto" class="to"></span></div>
-   <div class="row">${mailOn() ? '<button class="go" id="pdfmail">Save PDF + email (zip)</button><button class="alt" id="pdf">PDF only</button>' : '<button class="go" id="pdf">Save PDF</button>'}<button class="alt" id="word">Save Word file</button><button class="alt" id="clear">Clear</button></div>
+   <div class="row">${mailOn() ? '<button class="go" id="pdfmail">Save PDF + Word + email (zip)</button><button class="alt" id="pdf">PDF only</button>' : '<button class="go" id="pdf">Save PDF</button>'}<button class="alt" id="word">Save Word file</button><button class="alt" id="clear">Clear</button></div>
    <div id="msg" role="status"></div>`;
 }
 
@@ -487,7 +525,7 @@ function updateNames() {
   const list = rows.map((r, i) => [r, i]).filter(([r]) => filled(r));
   const ol = $('names'); if (!ol) return;
   ol.innerHTML = list.length ? list.map(([r]) => `<li>${esc(fileName(rowValues(r)))}.pdf${mailOn() ? `<span class="to">Email ${esc(mailSummary(rowValues(r)))}</span>` : ''}</li>`).join('') : '<li class="empty">Fill in a row to see its file name.</li>';
-  $('zip').textContent = `Save ${list.length || ''} PDF${list.length === 1 ? '' : 's'}${mailOn() ? ' + emails' : ''} (zip)`.replace('  ', ' ');
+  $('zip').textContent = `Save ${list.length || ''} letter${list.length === 1 ? '' : 's'}: PDF + Word${mailOn() ? ' + email' : ''} (zip)`.replace('  ', ' ');
 }
 
 let timer;
@@ -500,6 +538,7 @@ function onInput(e) {
   if (k != null && el.dataset.r != null) { rows[+el.dataset.r][k] = el.value; if (+el.dataset.r !== sel) selectRow(+el.dataset.r); return later() }
   if (k != null) { vals[k] = el.value; return later() }
   if (el.dataset.mail) { store.set('lf-mail-' + el.dataset.mail, el.value); if (el.dataset.mail === 'domain') { const h = el.closest('.mail').querySelector('.hint b:last-of-type'); if (h) h.textContent = '@' + el.value.trim().replace(/^@/, '') } return updateNames() }
+  if (el.id === 'author') return store.set('lf-author', el.value);
   if (el.id === 'pat') { store.set('lf-pattern', el.value); choose(cur.name, true).then(() => { const p = $('pat'); p.closest('details').open = true; p.focus() }) }
 }
 
@@ -785,9 +824,10 @@ async function saveMany(b) {
       msg(`Making letter ${i + 1} of ${list.length}…`);
       const v = rowValues(list[i]);
       let n = fileName(v), k = 2; while (used.has(n.toLowerCase())) n = fileName(v) + ` (${k++})`; used.add(n.toLowerCase());
-      const pdf = await makePdf(await fill(v));
-      if (mailOn()) { zip.file('PDFs/' + n + '.pdf', pdf); zip.file('Emails/' + n + '.eml', await makeEml(v, n + '.pdf', pdf)) }
-      else zip.file(n + '.pdf', pdf);
+      const word = await fill(v), pdf = await makePdf(word);
+      zip.file('PDFs/' + n + '.pdf', pdf);
+      zip.file('Word/' + n + '.docx', word);
+      if (mailOn()) zip.file('Emails/' + n + '.eml', await makeEml(v, n + '.pdf', pdf));
     }
     msg('Packing…');
     await save(`${cur.letter} - ${list.length} letter${list.length === 1 ? '' : 's'}.zip`, await zip.generateAsync({type: 'blob'}));
@@ -822,7 +862,7 @@ async function onClick(e) {
       if (b.id === 'word') await save(fileName(vals) + '.docx', filledDoc);
       else if (b.id === 'pdfmail') {
         const n = fileName(vals), pdf = await makePdf(filledDoc), z = new JSZip();
-        z.file(n + '.pdf', pdf); z.file(n + '.eml', await makeEml(vals, n + '.pdf', pdf));
+        z.file(n + '.pdf', pdf); z.file(n + '.docx', filledDoc); z.file(n + '.eml', await makeEml(vals, n + '.pdf', pdf));
         await save(n + '.zip', await z.generateAsync({type: 'blob'}));
       }
       else await save(fileName(vals) + '.pdf', await makePdf(filledDoc));

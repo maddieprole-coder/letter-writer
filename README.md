@@ -14,7 +14,7 @@ Nothing to download or install. It opens in your web browser, and files save to 
 
 **Emails:** tick *Also make an email for each letter*. Fill in **Email to**, **CC** and **BCC** with
 a manager's name (Paul, Kim, Mauricio, Paola, Patricia are suggested as you type) or any name like `john.smith`, and `@keyenvirosolutions.co.uk` is added (you can change
-the domain). The zip then has an `Emails` folder of Outlook drafts (`.eml`), each with its PDF attached.
+the domain). The zip has a `PDFs` folder, a `Word` folder (author set to Maddie Prole; change it under *File name order and author*) and, with emails on, an `Emails` folder of Outlook drafts (`.eml`), each with its PDF attached.
 Double-click one to open it in Outlook, check it, and press Send.
 
 Each PDF is named **Name Number Letter Subject.pdf**. You can change the order under *File name order*.
