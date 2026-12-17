@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Letter filler</title>
+<meta name="claude:search" content="A letter filler that works in the browser. Drop in Word letter templates with {{blanks}}, fill in each blank in a form and watch the letter update in a live preview, then save it as a PDF or Word file named from the name, number, letter and subject. Like mail merge for one letter at a time.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffe3dc,#1c1512);--card:light-dark(#fff8f5,#2a201c);--ink:light-dark(#1a1817,#f3ebe7);--muted:light-dark(#6b5f5a,#b3a49d);--line:light-dark(#efc9bf,#45352f);--teal:light-dark(#0d7680,#4fb3bc);--claret:light-dark(#990f3d,#ff7aa5);--paper:#e9e4e1}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Libre Franklin",system-ui,sans-serif;overflow-x:clip}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 20px;padding:20px clamp(16px,3vw,32px) 8px;max-width:1500px;margin:0 auto}
+h1{font-weight:800;font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0}
+header p{margin:0;color:var(--muted)}
+main{display:grid;grid-template-columns:240px minmax(0,1fr) minmax(0,1.25fr);gap:18px;padding:12px clamp(16px,3vw,32px) 32px;max-width:1500px;margin:0 auto;align-items:start}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+h2{font-size:15px;font-weight:800;margin:0 0 10px}
+#drop{display:block;border:2px dashed var(--line);border-radius:10px;padding:16px 10px;text-align:center;color:var(--muted);cursor:pointer;font-size:14px;margin-bottom:12px}
+#drop.over,#drop:focus-within{border-color:var(--teal);color:var(--teal)}
+#drop input{position:absolute;opacity:0;width:1px;height:1px}
+#list{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+#list li{display:flex;align-items:center;border-radius:8px}
+#list button.t{flex:1;text-align:left;background:none;border:0;color:inherit;font:inherit;padding:10px;min-height:44px;border-radius:8px;cursor:pointer;overflow-wrap:anywhere}
+#list li:hover button.t{background:light-dark(#ffe9e3,#33261f)}
+#list li.on button.t{background:var(--teal);color:#fff;font-weight:600}
+#list button.x{background:none;border:0;color:var(--muted);font-size:20px;width:36px;height:44px;cursor:pointer;border-radius:8px}
+#list button.x:hover{color:var(--claret)}
+label{display:block;font-weight:600;margin:12px 0 4px;font-size:15px}
+label small{font-weight:400;color:var(--muted)}
+input[type=text],textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:16px;background:light-dark(#fff,#1c1512);color:var(--ink)}
+textarea{min-height:76px;resize:vertical}
+input:focus-visible,textarea:focus-visible,button:focus-visible{outline:3px solid var(--teal);outline-offset:1px}
+.name{margin-top:16px;padding:12px;border-radius:8px;background:light-dark(#ffe9e3,#33261f);overflow-wrap:anywhere}
+.name b{display:block;font-size:13px;color:var(--muted);font-weight:600}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+button.go,button.alt{font:inherit;font-weight:600;min-height:44px;padding:0 18px;border-radius:8px;cursor:pointer;border:1px solid var(--teal)}
+button.go{background:var(--teal);color:#fff}
+button.alt{background:none;color:var(--teal)}
+button:disabled{opacity:.55;cursor:default}
+#msg{margin-top:12px;font-weight:600;min-height:1.5em}
+#msg.err{color:var(--claret)}#msg.ok{color:var(--teal)}
+details{margin-top:16px;font-size:14px;color:var(--muted)}
+details input{margin-top:6px}
+.empty{color:var(--muted)}
+#prev{background:var(--paper);border-radius:12px;padding:16px;overflow:auto;max-height:calc(100vh - 120px);position:sticky;top:12px}
+#prev .docx-wrapper{background:none!important;padding:0!important}
+#prev section.docx{box-shadow:0 2px 10px rgba(0,0,0,.18);margin:0 auto 16px!important;color:#000}
+#stage{position:absolute;left:-20000px;top:0;background:#fff}
+#stage section.docx{border:0!important;outline:0!important;border-radius:0!important;box-shadow:none!important}
+.hint{font-size:14px;color:var(--muted);margin:12px 0 0}
+code{background:light-dark(#ffe9e3,#33261f);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+@media(max-width:1100px){main{grid-template-columns:220px minmax(0,1fr)}#prevwrap{grid-column:1/-1}#prev{position:static;max-height:none}}
+@media(max-width:640px){main{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Letter filler</h1>
+  <p>Pick a template, fill in the blanks, save the PDF.</p>
+</header>
+<main>
+  <section>
+    <h2>Templates</h2>
+    <label id="drop">Drop Word templates (.docx) here, or tap to choose
+      <input type="file" id="pick" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple>
+    </label>
+    <ul id="list"></ul>
+    <p class="hint">In Word, type each blank as <code>{{Client Name}}</code>. Templates stay saved in this browser.</p>
+  </section>
+
+  <section id="formwrap">
+    <div id="form"><p class="empty">Loading…</p></div>
+  </section>
+
+  <div id="prevwrap"><div id="prev"><p class="empty">The letter preview shows here.</p></div></div>
+</main>
+<div id="stage"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/docx-preview@0.4.1/dist/docx-preview.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script>
+{
+const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+const RX = /\{\{\s*([^{}]+?)\s*\}\}/g;
+const DEFAULT_PATTERN = '{Name} {Number} {Letter} {Subject}';
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store = {get(k, d) { try { return localStorage.getItem(k) ?? d } catch { return d } }, set(k, v) { try { localStorage.setItem(k, v) } catch {} }};
+
+let templates = [];          // [{name, buf}]
+let cur = null;              // {name, letter, fields:[...], buf}
+let vals = {};               // field name -> value
+let downloads = null;
+let filledBlob = null;
+
+/* ---------- saving templates in this browser (IndexedDB) ---------- */
+const db = new Promise(res => {
+  try {
+    const r = indexedDB.open('letter-filler', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('t', {keyPath: 'name'});
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => res(null);
+  } catch { res(null) }
+});
+async function idb(mode, fn) {
+  const d = await db; if (!d) return null;
+  return new Promise(res => { try { const tx = d.transaction('t', mode); const q = fn(tx.objectStore('t')); tx.oncomplete = () => res(q?.result); tx.onerror = () => res(null) } catch { res(null) } });
+}
+
+/* ---------- the built-in example template ---------- */
+async function makeExample() {
+  const p = (t, extra = '') => `<w:p>${extra}<w:r><w:t xml:space="preserve">${t}</w:t></w:r></w:p>`;
+  const body = [
+    p('{{Date}}'), p(''), p('{{Name}}'), p('{{Address}}'), p(''),
+    p('Our reference: {{Number}}'), p(''),
+    `<w:p><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">Re: {{Subject}}</w:t></w:r></w:p>`, p(''),
+    p('Dear {{Name}},'), p(''),
+    p('Thank you for contacting us on {{Contact Date}}. We confirm that {{Details}}.'), p(''),
+    p('If you have any questions, please quote reference {{Number}}.'), p(''),
+    p('Yours sincerely,'), p(''), p(''), p('{{Your Name}}')
+  ].join('');
+  const z = new JSZip();
+  z.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/></Types>');
+  z.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+  z.file('word/_rels/document.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/></Relationships>');
+  z.file('word/styles.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="${W}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:sz w:val="22"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>`);
+  z.file('word/footer1.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr xmlns:w="${W}"><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:sz w:val="18"/></w:rPr><w:t xml:space="preserve">Reference {{Number}}</w:t></w:r></w:p></w:ftr>`);
+  z.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="${W}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>${body}<w:sectPr><w:footerReference w:type="default" r:id="rId2"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>`);
+  return z.generateAsync({type: 'arraybuffer'});
+}
+
+/* ---------- reading and filling the Word file ---------- */
+const PARTS = /^word\/(document|header\d*|footer\d*|footnotes|endnotes)\.xml$/;
+
+function paraTexts(p) {
+  // Text pieces belonging to this paragraph (not to paragraphs nested inside it, e.g. text boxes)
+  return [...p.getElementsByTagNameNS(W, 't')].filter(t => {
+    let n = t.parentNode; while (n && !(n.namespaceURI === W && n.localName === 'p')) n = n.parentNode; return n === p;
+  });
+}
+
+async function readZip(buf) {
+  const zip = await JSZip.loadAsync(buf);
+  const parts = [];
+  for (const name of Object.keys(zip.files)) if (PARTS.test(name)) {
+    const doc = new DOMParser().parseFromString(await zip.file(name).async('string'), 'application/xml');
+    parts.push({name, doc});
+  }
+  // document.xml first so the blanks come in reading order
+  parts.sort((a, b) => (b.name === 'word/document.xml') - (a.name === 'word/document.xml'));
+  return {zip, parts};
+}
+
+async function findFields(buf) {
+  const {parts} = await readZip(buf);
+  const seen = new Map();
+  for (const {doc} of parts) for (const p of doc.getElementsByTagNameNS(W, 'p')) {
+    const text = paraTexts(p).map(t => t.textContent).join('');
+    for (const m of text.matchAll(RX)) { const k = m[1].trim(); if (!seen.has(k.toLowerCase())) seen.set(k.toLowerCase(), k) }
+  }
+  return [...seen.values()];
+}
+
+function fillPara(p, lookup) {
+  let ts = paraTexts(p);
+  const full = ts.map(t => t.textContent).join('');
+  const ms = [...full.matchAll(RX)];
+  if (!ms.length) return;
+  for (const m of ms.reverse()) {
+    const key = m[1].trim().toLowerCase();
+    if (!(key in lookup)) continue;
+    const start = m.index, end = m.index + m[0].length;
+    let pos = 0, first = true;
+    for (const t of ts) {
+      const s = pos, e = pos + t.textContent.length; pos = e;
+      if (e <= start || s >= end) continue;
+      const a = Math.max(start, s) - s, b = Math.min(end, e) - s, txt = t.textContent;
+      t.textContent = first ? txt.slice(0, a) + lookup[key] + txt.slice(b) : txt.slice(0, a) + txt.slice(b);
+      t.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
+      first = false;
+    }
+  }
+  // Line breaks typed in a box become real line breaks in Word
+  for (const t of paraTexts(p)) {
+    if (!t.textContent.includes('\n')) continue;
+    const lines = t.textContent.split('\n'), doc = t.ownerDocument;
+    t.textContent = lines[0];
+    let after = t;
+    for (const line of lines.slice(1)) {
+      const br = doc.createElementNS(W, 'w:br'), nt = doc.createElementNS(W, 'w:t');
+      nt.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
+      nt.textContent = line;
+      after.after(br); br.after(nt); after = nt;
+    }
+  }
+}
+
+async function fill(buf, values) {
+  const {zip, parts} = await readZip(buf);
+  const lookup = {};
+  for (const [k, v] of Object.entries(values)) lookup[k.toLowerCase()] = v;
+  for (const f of cur.fields) if (!(f.name.toLowerCase() in lookup)) lookup[f.name.toLowerCase()] = '';
+  for (const {name, doc} of parts) {
+    for (const p of [...doc.getElementsByTagNameNS(W, 'p')]) fillPara(p, lookup);
+    zip.file(name, new XMLSerializer().serializeToString(doc));
+  }
+  return zip.generateAsync({type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
+}
+
+/* ---------- file name ---------- */
+const pattern = () => store.get('lf-pattern', DEFAULT_PATTERN) || DEFAULT_PATTERN;
+const patternFields = () => [...pattern().matchAll(/\{([^{}]+)\}/g)].map(m => m[1].trim()).filter(f => f.toLowerCase() !== 'letter');
+function fileName() {
+  const low = {}; for (const [k, v] of Object.entries(vals)) low[k.toLowerCase()] = v;
+  const s = pattern().replace(/\{([^{}]+)\}/g, (_, k) => k.trim().toLowerCase() === 'letter' ? cur.letter : (low[k.trim().toLowerCase()] || ''))
+    .replace(/[<>:"/\\|?*\x00-\x1f]/g, '').replace(/\s+/g, ' ').trim().replace(/^\.+|\.+$/g, '');
+  return s || 'letter';
+}
+
+/* ---------- screen ---------- */
+function today() { return new Date().toLocaleDateString('en-GB', {day: 'numeric', month: 'long', year: 'numeric'}) }
+const DATE_NAMES = ['date', 'today', 'todays date', "today's date", 'letter date'];
+const BIG = /address|body|details|notes|paragraph|text/i;
+
+function renderList() {
+  $('list').innerHTML = templates.length ? templates.map((t, i) =>
+    `<li class="${cur && cur.name === t.name ? 'on' : ''}"><button class="t" data-i="${i}">${esc(t.name.replace(/\.docx$/i, ''))}</button><button class="x" data-del="${i}" aria-label="Remove ${esc(t.name)}" title="Remove">×</button></li>`).join('')
+    : '<li class="empty">No templates yet.</li>';
+}
+
+async function choose(name, keep) {
+  const t = templates.find(t => t.name === name); if (!t) return;
+  const inDoc = await findFields(t.buf);
+  const lowDoc = new Set(inDoc.map(f => f.toLowerCase()));
+  const naming = new Set(patternFields().map(f => f.toLowerCase()));
+  const extra = patternFields().filter(f => !lowDoc.has(f.toLowerCase()));
+  cur = {name, buf: t.buf, letter: name.replace(/\.docx$/i, ''), fields: [...extra, ...inDoc].map(f => ({
+    name: f, inDoc: lowDoc.has(f.toLowerCase()), forName: naming.has(f.toLowerCase()), big: BIG.test(f)
+  }))};
+  if (!keep) vals = {};
+  for (const f of cur.fields) if (vals[f.name] == null) vals[f.name] = DATE_NAMES.includes(f.name.toLowerCase()) ? today() : '';
+  store.set('lf-last', name);
+  renderList(); renderForm(); preview();
+}
+
+function renderForm() {
+  const f = cur.fields;
+  $('form').innerHTML = `<h2>${esc(cur.letter)}</h2>` +
+    (f.length ? '' : '<p class="empty">This template has no {{blanks}}.</p>') +
+    f.map((x, i) => {
+      const note = x.forName && !x.inDoc ? ' <small>file name only</small>' : x.forName ? ' <small>also in file name</small>' : '';
+      const tag = x.big ? `<textarea id="f${i}" data-k="${esc(x.name)}">${esc(vals[x.name])}</textarea>` : `<input type="text" id="f${i}" data-k="${esc(x.name)}" value="${esc(vals[x.name])}">`;
+      return `<label for="f${i}">${esc(x.name)}${note}</label>${tag}`;
+    }).join('') +
+    `<div class="name"><b>Saves as</b><span id="fname"></span></div>
+     <div class="row"><button class="go" id="pdf">Save PDF</button><button class="alt" id="word">Save Word file</button><button class="alt" id="clear">Clear</button></div>
+     <div id="msg" role="status"></div>
+     <details><summary>File name order</summary><label for="pat">Pattern (use {Letter} for the template's name)</label><input type="text" id="pat" value="${esc(pattern())}"></details>`;
+  $('fname').textContent = fileName() + '.pdf';
+}
+
+let timer;
+function onInput(e) {
+  const k = e.target.dataset.k;
+  if (k != null) { vals[k] = e.target.value; $('fname').textContent = fileName() + '.pdf'; snap(); clearTimeout(timer); timer = setTimeout(preview, 350); }
+  if (e.target.id === 'pat') { store.set('lf-pattern', e.target.value); choose(cur.name, true).then(() => $('pat').focus()); }
+}
+
+let previewRun = 0;
+async function preview() {
+  if (!cur) return;
+  const run = ++previewRun;
+  try {
+    const blob = await fill(cur.buf, vals);
+    if (run !== previewRun) return;
+    filledBlob = blob;
+    const box = document.createElement('div');
+    await docx.renderAsync(blob, box, null, {className: 'docx', inWrapper: true, breakPages: true, ignoreLastRenderedPageBreak: true, renderHeaders: true, renderFooters: true, experimental: true, useBase64URL: true});
+    if (run !== previewRun) return;
+    const prev = $('prev'), top = prev.scrollTop;
+    prev.replaceChildren(box); fit(); prev.scrollTop = top;
+  } catch (err) {
+    $('prev').innerHTML = `<p class="empty">Could not show this template: ${esc(err.message || err)}</p>`;
+  }
+}
+
+function fit() {
+  const prev = $('prev'), box = prev.firstElementChild, pg = prev.querySelector('section.docx');
+  if (!box || !pg) return;
+  box.style.zoom = 1;
+  box.style.zoom = Math.min(1, (prev.clientWidth - 32) / pg.offsetWidth);
+}
+new ResizeObserver(fit).observe($('prev'));
+
+function msg(text, kind) { const m = $('msg'); if (m) { m.textContent = text; m.className = kind || '' } }
+
+async function save(filename, data) {
+  if (!downloads) { msg('Saving files is not available in this view. Open the page on claude.ai to save.', 'err'); return }
+  try { await downloads.save({filename, data}); msg('Saved ' + filename, 'ok') }
+  catch (e) { msg(e.code === 'declined' ? 'Not saved.' : 'Could not save: ' + (e.message || e.code), e.code === 'declined' ? '' : 'err') }
+}
+
+async function makePdf() {
+  // Render the filled letter at full size off screen, then photograph each page into the PDF.
+  const stage = $('stage'); stage.replaceChildren();
+  await docx.renderAsync(filledBlob || await fill(cur.buf, vals), stage, null, {className: 'docx', inWrapper: false, breakPages: true, ignoreLastRenderedPageBreak: true, renderHeaders: true, renderFooters: true, experimental: true, useBase64URL: true});
+  const pages = [...stage.querySelectorAll('section.docx')];
+  const {jsPDF} = window.jspdf;
+  let pdf = null;
+  for (const pg of pages) {
+    pg.style.margin = '0'; pg.style.boxShadow = 'none'; pg.style.background = '#fff';
+    const pw = pg.offsetWidth, ph = parseFloat(pg.style.minHeight) * (pg.style.minHeight.endsWith('pt') ? 96 / 72 : 1) || pw * 1.4142;
+    const canvas = await html2canvas(pg, {scale: 2, backgroundColor: '#fff', useCORS: true, logging: false});
+    const mmW = pw * 25.4 / 96, mmH = ph * 25.4 / 96;
+    const sliceH = Math.round(ph * 2);
+    for (let y = 0; y < canvas.height - 4; y += sliceH) {
+      const c = document.createElement('canvas'); c.width = canvas.width; c.height = Math.min(sliceH, canvas.height - y);
+      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(canvas, 0, -y);
+      if (!pdf) pdf = new jsPDF({unit: 'mm', format: [mmW, mmH], orientation: mmW > mmH ? 'l' : 'p'});
+      else pdf.addPage([mmW, mmH], mmW > mmH ? 'l' : 'p');
+      pdf.addImage(c.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, mmW, mmW * c.height / c.width);
+    }
+  }
+  stage.replaceChildren();
+  return pdf.output('blob');
+}
+
+function missingCheck() {
+  const miss = cur.fields.filter(f => !String(vals[f.name] || '').trim()).map(f => f.name);
+  return miss.length ? 'Still blank: ' + miss.join(', ') + '. ' : '';
+}
+
+let armed = '';
+async function onClick(e) {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.i) return choose(templates[+b.dataset.i].name);
+  if (b.dataset.del) {
+    const t = templates[+b.dataset.del];
+    if (armed !== t.name) { armed = t.name; b.textContent = '?'; b.title = 'Tap again to remove'; setTimeout(() => { armed = ''; renderList() }, 2500); return }
+    await idb('readwrite', s => s.delete(t.name));
+    templates = templates.filter(x => x !== t);
+    if (cur && cur.name === t.name) { cur = null; $('form').innerHTML = '<p class="empty">Pick a template.</p>'; $('prev').innerHTML = '' }
+    armed = ''; renderList(); return;
+  }
+  if (b.id === 'clear') { vals = {}; return choose(cur.name) }
+  if (b.id === 'pdf' || b.id === 'word') {
+    const warn = missingCheck();
+    if (warn && b.dataset.sure !== '1') { b.dataset.sure = '1'; msg(warn + 'Press again to save anyway.', 'err'); setTimeout(() => delete b.dataset.sure, 4000); return }
+    delete b.dataset.sure;
+    b.disabled = true; const label = b.textContent; b.textContent = 'Working…'; msg('');
+    try {
+      if (b.id === 'word') await save(fileName() + '.docx', await fill(cur.buf, vals));
+      else { filledBlob = await fill(cur.buf, vals); await save(fileName() + '.pdf', await makePdf()) }
+    } catch (err) { msg('Something went wrong: ' + (err.message || err), 'err') }
+    b.disabled = false; b.textContent = label;
+  }
+}
+
+async function addFiles(files) {
+  let last = null, bad = 0;
+  for (const f of files) {
+    if (!/\.docx$/i.test(f.name)) { bad++; continue }
+    const buf = await f.arrayBuffer();
+    try { await JSZip.loadAsync(buf) } catch { bad++; continue }
+    const name = f.name.replace(/[<>:"/\\|?*]/g, '');
+    templates = templates.filter(t => t.name !== name).concat({name, buf});
+    await idb('readwrite', s => s.put({name, buf}));
+    last = name;
+  }
+  templates.sort((a, b) => a.name.localeCompare(b.name));
+  renderList();
+  if (last) choose(last);
+  if (bad) alertBox(bad + ' file(s) skipped: only Word .docx files work (not .doc or PDF).');
+}
+function alertBox(t) { const h = document.querySelector('.hint'); h.textContent = t; h.style.color = 'var(--claret)' }
+
+/* ---------- keep typed values across page updates ---------- */
+const hot = window.claude?.hot;
+function snap() { hot?.snapshot?.(() => ({name: cur?.name, vals})) }
+
+async function start(saved) {
+  const stored = await idb('readonly', s => s.getAll()) || [];
+  templates = stored.map(r => ({name: r.name, buf: r.buf}));
+  if (!templates.length) templates.push({name: 'Example Letter.docx', buf: await makeExample()});
+  templates.sort((a, b) => a.name.localeCompare(b.name));
+  renderList();
+  if (saved?.name && templates.some(t => t.name === saved.name)) { vals = saved.vals || {}; choose(saved.name, true) }
+  else choose(templates.some(t => t.name === store.get('lf-last')) ? store.get('lf-last') : templates[0].name);
+}
+
+document.addEventListener('input', onInput);
+document.addEventListener('click', onClick);
+$('pick').addEventListener('change', e => { addFiles(e.target.files); e.target.value = '' });
+const drop = $('drop');
+['dragenter', 'dragover'].forEach(n => drop.addEventListener(n, e => { e.preventDefault(); drop.classList.add('over') }));
+['dragleave', 'drop'].forEach(n => drop.addEventListener(n, e => { e.preventDefault(); drop.classList.remove('over') }));
+drop.addEventListener('drop', e => addFiles(e.dataTransfer.files));
+document.addEventListener('dragover', e => e.preventDefault());
+document.addEventListener('drop', e => { e.preventDefault(); if (e.dataTransfer?.files?.length) addFiles(e.dataTransfer.files) });
+
+window.claude?.use?.('downloads').then(d => { downloads = d }).catch(() => {});
+if (!window.JSZip || !window.docx || !window.jspdf) $('form').innerHTML = '<p class="empty">Could not load. Check your internet connection and reload.</p>';
+else if (hot?.ready) hot.ready(start); else start(hot?.data ?? {});
+}
+</script>
+</body>
+</html>

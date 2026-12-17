@@ -3,6 +3,15 @@
 Drop in a Word letter template, fill in the blanks on screen, and get a finished PDF
 named **Name Number Letter Subject.pdf**.
 
+## Easiest: use it in your browser (nothing to install)
+
+Open `web/index.html`. Its online copy runs on claude.ai. Everything happens in your browser:
+drop in a Word template, fill in the boxes, watch the letter update, and click **Save PDF**.
+Templates you add stay saved in that browser.
+
+The rest of this README is for the optional desktop version (`start.bat` / `start.command`),
+which saves straight into folders on your computer.
+
 ## 1. Install once
 
 You need:
