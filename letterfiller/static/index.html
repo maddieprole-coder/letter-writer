@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Letter Filler</title>
+<style>
+  :root { --ink:#1f2328; --muted:#656d76; --line:#d0d7de; --bg:#f6f8fa; --accent:#2457c5; --ok:#1a7f37; --err:#c62828; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); }
+  header { background:#fff; border-bottom:1px solid var(--line); padding:14px 24px; display:flex; align-items:center; gap:16px; }
+  header h1 { font-size:18px; margin:0; flex:1; }
+  main { display:grid; grid-template-columns: 300px 1fr; gap:20px; padding:20px 24px; max-width:1200px; margin:0 auto; }
+  .panel { background:#fff; border:1px solid var(--line); border-radius:10px; padding:16px; }
+  h2 { font-size:14px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:0 0 10px; }
+  #drop { border:2px dashed var(--line); border-radius:8px; padding:18px; text-align:center; color:var(--muted); cursor:pointer; margin-bottom:14px; }
+  #drop.over { border-color:var(--accent); background:#eef3ff; color:var(--accent); }
+  #list { list-style:none; margin:0; padding:0; }
+  #list li { padding:8px 10px; border-radius:6px; cursor:pointer; word-break:break-word; }
+  #list li:hover { background:var(--bg); }
+  #list li.active { background:var(--accent); color:#fff; }
+  .empty { color:var(--muted); font-style:italic; }
+  label { display:block; font-weight:600; margin:14px 0 4px; }
+  label small { font-weight:400; color:var(--muted); }
+  input, textarea { width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:6px; font:inherit; }
+  textarea { min-height:70px; resize:vertical; }
+  input:focus, textarea:focus { outline:2px solid var(--accent); border-color:transparent; }
+  .preview { margin-top:18px; padding:10px 12px; background:var(--bg); border-radius:6px; font-family:ui-monospace, Consolas, monospace; font-size:13px; word-break:break-all; }
+  button { font:inherit; padding:9px 16px; border-radius:6px; border:1px solid var(--line); background:#fff; cursor:pointer; }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); font-weight:600; }
+  button:disabled { opacity:.6; cursor:default; }
+  .actions { display:flex; gap:10px; margin-top:18px; flex-wrap:wrap; }
+  #msg { margin-top:14px; }
+  #msg.ok { color:var(--ok); } #msg.err { color:var(--err); }
+  #msg a { color:inherit; font-weight:600; }
+  .hint { color:var(--muted); font-size:13px; }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Letter Filler</h1>
+  <button onclick="openFolder('templates_folder')">Open templates folder</button>
+  <button onclick="openFolder('output_folder')">Open output folder</button>
+</header>
+<main>
+  <section class="panel">
+    <h2>Templates</h2>
+    <div id="drop">Drop Word templates (.docx) here<br><span class="hint">or click to choose</span></div>
+    <input type="file" id="picker" accept=".docx" multiple hidden>
+    <ul id="list"></ul>
+  </section>
+
+  <section class="panel">
+    <div id="form-area"><p class="empty">Pick a template on the left.</p></div>
+  </section>
+</main>
+
+<script>
+let current = null;
+
+async function loadTemplates(select) {
+  const names = await (await fetch('/api/templates')).json();
+  const list = document.getElementById('list');
+  list.innerHTML = names.length ? '' : '<li class="empty">No templates yet.</li>';
+  for (const n of names) {
+    const li = document.createElement('li');
+    li.textContent = n.replace(/\.docx$/i, '');
+    li.onclick = () => pick(n);
+    if (current && current.template === n) li.classList.add('active');
+    li.dataset.name = n;
+    list.appendChild(li);
+  }
+  if (select) pick(select);
+}
+
+async function pick(name) {
+  document.querySelectorAll('#list li').forEach(li => li.classList.toggle('active', li.dataset.name === name));
+  const res = await fetch('/api/fields?template=' + encodeURIComponent(name));
+  current = await res.json();
+  renderForm();
+}
+
+function esc(s) { return s.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+function renderForm() {
+  const area = document.getElementById('form-area');
+  let html = `<h2>${esc(current.letter)}</h2>`;
+  if (!current.fields.length) html += '<p class="empty">This template has no {{blanks}}.</p>';
+  current.fields.forEach((f, i) => {
+    const note = f.for_filename && !f.in_letter ? ' <small>(used in the file name only)</small>'
+               : f.for_filename ? ' <small>(also used in the file name)</small>' : '';
+    html += `<label for="f${i}">${esc(f.name)}${note}</label>`;
+    html += f.multiline
+      ? `<textarea id="f${i}" data-name="${esc(f.name)}">${esc(f.default)}</textarea>`
+      : `<input id="f${i}" data-name="${esc(f.name)}" value="${esc(f.default)}">`;
+  });
+  html += `<div class="preview" id="preview"></div>
+    <div class="actions">
+      <button class="primary" id="go" onclick="generate()">Create PDF</button>
+      <button onclick="clearForm()">Clear</button>
+    </div>
+    <div id="msg"></div>`;
+  area.innerHTML = html;
+  area.querySelectorAll('[data-name]').forEach(el => el.addEventListener('input', updatePreview));
+  updatePreview();
+  const first = area.querySelector('[data-name]'); if (first) first.focus();
+}
+
+function values() {
+  const v = {};
+  document.querySelectorAll('#form-area [data-name]').forEach(el => v[el.dataset.name] = el.value);
+  return v;
+}
+
+function updatePreview() {
+  const v = {}; for (const [k, val] of Object.entries(values())) v[k.toLowerCase()] = val;
+  const name = current.pattern.replace(/\{([^{}]+)\}/g, (_, k) =>
+    k.trim().toLowerCase() === 'letter' ? current.letter : (v[k.trim().toLowerCase()] || '')
+  ).replace(/[<>:"\/\\|?*]/g, '').replace(/\s+/g, ' ').trim();
+  document.getElementById('preview').textContent = 'Will save as:  ' + (name || 'letter') + '.pdf';
+}
+
+function clearForm() { renderForm(); }
+
+async function generate() {
+  const btn = document.getElementById('go'), msg = document.getElementById('msg');
+  const v = values();
+  const missing = Object.entries(v).filter(([, val]) => !val.trim()).map(([k]) => k);
+  if (missing.length && !confirm('These are still blank:\n\n' + missing.join('\n') + '\n\nCreate the PDF anyway?')) return;
+  btn.disabled = true; btn.textContent = 'Creating…'; msg.className = ''; msg.textContent = '';
+  try {
+    const res = await fetch('/api/generate', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ template: current.template, values: v }) });
+    const out = await res.json();
+    if (!res.ok) throw new Error(out.error || 'Something went wrong');
+    msg.className = 'ok';
+    msg.innerHTML = `Saved <a href="/output/${encodeURIComponent(out.file)}" target="_blank">${esc(out.file)}</a> in ${esc(out.folder)}`;
+  } catch (e) {
+    msg.className = 'err'; msg.textContent = e.message;
+  } finally {
+    btn.disabled = false; btn.textContent = 'Create PDF';
+  }
+}
+
+async function upload(files) {
+  const fd = new FormData();
+  for (const f of files) fd.append('files', f);
+  const res = await fetch('/api/upload', { method:'POST', body: fd });
+  const out = await res.json();
+  if (!res.ok) { alert(out.error); return; }
+  loadTemplates(out.saved[0]);
+}
+
+function openFolder(which) { fetch('/api/open-folder?which=' + which, { method:'POST' }); }
+
+const drop = document.getElementById('drop'), picker = document.getElementById('picker');
+drop.onclick = () => picker.click();
+picker.onchange = () => picker.files.length && upload(picker.files);
+['dragenter','dragover'].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.add('over'); }));
+['dragleave','drop'].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', ev => upload(ev.dataTransfer.files));
+window.addEventListener('focus', () => loadTemplates());  // pick up files added in Explorer/Finder
+
+loadTemplates();
+</script>
+</body>
+</html>

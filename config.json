@@ -1,0 +1,8 @@
+{
+  "templates_folder": "templates",
+  "output_folder": "output",
+  "filename_pattern": "{Name} {Number} {Letter} {Subject}",
+  "keep_word_copy": false,
+  "date_format": "%d %B %Y",
+  "port": 5000
+}
