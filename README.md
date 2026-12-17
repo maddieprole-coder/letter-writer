@@ -1,8 +1,8 @@
 # Letter Filler
 
-## 👉 [Open Letter Filler](https://claude.ai/artifact/2C7AoUPR5FHTxsuzkVRvGG)
+## 👉 [Open Letter Filler](https://maddieprole-coder.github.io/letter-writer/)
 
-Nothing to download or install. It opens in your web browser on claude.ai.
+Nothing to download or install. It opens in your web browser, and files save to your Downloads folder.
 
 1. Drag your Word letter (`.docx`) onto the box on the left.
 2. It finds the placeholders by itself: words like **Name**, **Address**, **Employee Number**,
