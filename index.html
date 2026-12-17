@@ -116,6 +116,7 @@ body.many main{grid-template-columns:240px minmax(0,1.5fr) minmax(0,1fr)}
   <div id="prevwrap"><div id="prev"><p class="empty">The letter preview shows here.</p></div></div>
 </main>
 <div id="stage"></div>
+<datalist id="mgr-list"></datalist>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/docx-preview@0.4.1/dist/docx-preview.min.js"></script>
@@ -338,7 +339,7 @@ function fileName(v) {
 /* ---------- emails ---------- */
 const MAIL_COLS = ['Email to', 'CC', 'BCC'];
 const mailOn = () => store.get('lf-mail', '') === '1';
-const MAIL_DEFAULTS = {domain: 'keyenvirosolutions.co.uk', subject: '{Subject}', body: 'Dear {Name},\n\nPlease find attached your {Subject} letter.\n\nKind regards'};
+const MAIL_DEFAULTS = {managers: 'Paul, Kim, Mauricio, Paola, Patricia', domain: 'keyenvirosolutions.co.uk', subject: '{Subject}', body: 'Dear {Name},\n\nPlease find attached your {Subject} letter.\n\nKind regards'};
 const mailSet = k => { const v = store.get('lf-mail-' + k, MAIL_DEFAULTS[k]); return k === 'body' && v === 'Dear {Name},\n\nPlease find your letter attached.\n\nKind regards' ? MAIL_DEFAULTS.body : v };
 const isMail = name => MAIL_COLS.includes(name);
 
@@ -379,9 +380,10 @@ async function makeEml(v, pdfName, pdf) {
 function mailPanel() {
   const on = mailOn();
   return `<div class="mail"><label class="tick"><input type="checkbox" id="mailon" ${on ? 'checked' : ''}> Also make an email for each letter, with the PDF attached (.eml)</label>
-  ${on ? `<p class="hint">Fill in <b>Email to</b>, <b>CC</b> and <b>BCC</b> with names like <code>paul.openibo</code> or <code>Paul Openibo</code>; <b>@${esc(mailSet('domain').replace(/^@/, ''))}</b> is added. Separate several with commas. A full address with @ is kept as it is.</p>
+  ${on ? `<p class="hint">Fill in <b>Email to</b>, <b>CC</b> and <b>BCC</b> with a manager's name like <code>Paul</code> (pick it from the list that comes up) or any name like <code>john.smith</code>; <b>@${esc(mailSet('domain').replace(/^@/, ''))}</b> is added. Separate several with commas. A full address with @ is kept as it is.</p>
   <label for="m-subject">Email subject <small>use {Name}, {Subject} and other blanks</small></label><input type="text" id="m-subject" data-mail="subject" value="${esc(mailSet('subject'))}">
   <label for="m-body">Message</label><textarea id="m-body" data-mail="body" rows="5">${esc(mailSet('body'))}</textarea>
+  <label for="m-managers">Managers to suggest <small>separate with commas</small></label><input type="text" id="m-managers" data-mail="managers" value="${esc(mailSet('managers'))}">
   <label for="m-domain">Add this to names without an @</label><input type="text" id="m-domain" data-mail="domain" value="${esc(mailSet('domain'))}">` : ''}</div>`;
 }
 function mailSummary(v) {
@@ -452,7 +454,7 @@ function renderForm() {
 function oneForm() {
   return cur.fields.map((x, i) => {
     const note = x.mail ? ' <small>email</small>' : x.forName && !x.inDoc ? ' <small>file name only</small>' : x.forName ? ' <small>also in file name</small>' : '';
-    const tag = x.big ? `<textarea id="f${i}" data-k="${esc(x.name)}">${esc(vals[x.name])}</textarea>` : `<input type="text" id="f${i}" data-k="${esc(x.name)}" value="${esc(vals[x.name])}">`;
+    const tag = x.big ? `<textarea id="f${i}" data-k="${esc(x.name)}">${esc(vals[x.name])}</textarea>` : `<input type="text" id="f${i}" data-k="${esc(x.name)}" value="${esc(vals[x.name])}"${x.mail ? ' list="mgr-list" autocomplete="off"' : ''}>`;
     return `<label for="f${i}">${esc(x.name)}${note}</label>${tag}`;
   }).join('') +
   mailPanel() +
@@ -464,14 +466,14 @@ function oneForm() {
 function cell(f, r, i) {
   const v = esc(rows[r][f.name]), ph = esc(all[f.name] || '');
   return f.big ? `<textarea rows="1" id="c${r}_${i}" data-r="${r}" data-k="${esc(f.name)}" placeholder="${ph}" aria-label="${esc(f.name)} row ${r + 1}">${v}</textarea>`
-               : `<input type="text" id="c${r}_${i}" data-r="${r}" data-k="${esc(f.name)}" value="${v}" placeholder="${ph}" aria-label="${esc(f.name)} row ${r + 1}">`;
+               : `<input type="text" id="c${r}_${i}" data-r="${r}" data-k="${esc(f.name)}" value="${v}" placeholder="${ph}" aria-label="${esc(f.name)} row ${r + 1}"${f.mail ? ' list="mgr-list" autocomplete="off"' : ''}>`;
 }
 
 function manyForm() {
   const F = cur.fields;
   return `<p class="hint">One row per employee. Copy rows from Excel and paste them into the first box; columns go in the order shown. Or <label class="lnk" for="imp">import an Excel or CSV file<input type="file" id="imp" accept=".xlsx,.xls,.csv"></label> with these column headings.</p>
   <div class="scroll"><table class="grid"><thead><tr><th>#</th>${F.map(f => `<th>${esc(f.name)}</th>`).join('')}<th></th></tr>
-  <tr class="all"><th>All</th>${F.map((f, i) => `<td><input type="text" id="a${i}" data-all="${esc(f.name)}" value="${esc(all[f.name])}" placeholder="Same for everyone" aria-label="${esc(f.name)} for everyone"></td>`).join('')}<td></td></tr></thead>
+  <tr class="all"><th>All</th>${F.map((f, i) => `<td><input type="text" id="a${i}" data-all="${esc(f.name)}" value="${esc(all[f.name])}" placeholder="Same for everyone" aria-label="${esc(f.name)} for everyone"${f.mail ? ' list="mgr-list" autocomplete="off"' : ''}></td>`).join('')}<td></td></tr></thead>
   <tbody>${rows.map((r, ri) => `<tr class="${ri === sel ? 'sel' : ''}"><th><button class="num" data-sel="${ri}" title="Show in preview">${ri + 1}</button></th>${F.map((f, i) => `<td>${cell(f, ri, i)}</td>`).join('')}<td><button class="x" data-delrow="${ri}" aria-label="Remove row ${ri + 1}">×</button></td></tr>`).join('')}</tbody></table></div>
   <div class="row"><button class="alt" id="addrow">+ Add employee</button><button class="alt" id="clearrows">Clear all</button></div>
   ${mailPanel()}
@@ -493,6 +495,7 @@ function later() { snap(); updateNames(); clearTimeout(timer); timer = setTimeou
 
 function onInput(e) {
   const el = e.target, k = el.dataset.k;
+  if (el.list?.id === 'mgr-list') suggest(el);
   if (el.dataset.all != null) { all[el.dataset.all] = el.value; document.querySelectorAll(`[data-r][data-k="${CSS.escape(el.dataset.all)}"]`).forEach(c => c.placeholder = el.value); return later() }
   if (k != null && el.dataset.r != null) { rows[+el.dataset.r][k] = el.value; if (+el.dataset.r !== sel) selectRow(+el.dataset.r); return later() }
   if (k != null) { vals[k] = el.value; return later() }
@@ -887,7 +890,17 @@ document.addEventListener('change', e => {
   if (e.target.id === 'pick') { addFiles(e.target.files); e.target.value = '' }
   if (e.target.id === 'imp') { const f = e.target.files[0]; e.target.value = ''; if (f) importSheet(f).catch(err => msg('Could not read that file: ' + (err.message || err), 'err')) }
 });
-document.addEventListener('focusin', e => { const r = e.target.dataset?.r; if (r != null && +r !== sel) selectRow(+r) });
+document.addEventListener('focusin', e => { const r = e.target.dataset?.r; if (r != null && +r !== sel) selectRow(+r); if (e.target.list?.id === 'mgr-list') suggest(e.target) });
+
+// Suggest managers in the email boxes. After a comma, it suggests the next name.
+function suggest(el) {
+  const v = el.value, cut = Math.max(v.lastIndexOf(','), v.lastIndexOf(';'));
+  const before = cut >= 0 ? v.slice(0, cut + 1).trim() + ' ' : '';
+  const have = new Set(addresses(before));
+  const opts = mailSet('managers').split(/[,;\n]+/).map(x => x.trim()).filter(Boolean)
+    .filter(m => !have.has(addresses(m)[0]));
+  $('mgr-list').innerHTML = opts.map(m => `<option value="${esc(before + m)}">${esc(addresses(m)[0] || '')}</option>`).join('');
+}
 const drop = $('drop');
 ['dragenter', 'dragover'].forEach(n => drop.addEventListener(n, e => { e.preventDefault(); drop.classList.add('over') }));
 ['dragleave', 'drop'].forEach(n => drop.addEventListener(n, e => { e.preventDefault(); drop.classList.remove('over') }));

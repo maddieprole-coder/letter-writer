@@ -13,7 +13,7 @@ Nothing to download or install. It opens in your web browser, and files save to 
    spreadsheet), and click **Save PDFs (zip)**. You get one PDF per employee.
 
 **Emails:** tick *Also make an email for each letter*. Fill in **Email to**, **CC** and **BCC** with
-names like `paul.openibo` or `Paul Openibo`, and `@keyenvirosolutions.co.uk` is added (you can change
+a manager's name (Paul, Kim, Mauricio, Paola, Patricia are suggested as you type) or any name like `john.smith`, and `@keyenvirosolutions.co.uk` is added (you can change
 the domain). The zip then has an `Emails` folder of Outlook drafts (`.eml`), each with its PDF attached.
 Double-click one to open it in Outlook, check it, and press Send.
 
