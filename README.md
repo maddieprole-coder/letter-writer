@@ -12,6 +12,11 @@ Nothing to download or install. It opens in your web browser on claude.ai.
    **Many letters:** click *Many letters*, paste your employee list from Excel (or import the
    spreadsheet), and click **Save PDFs (zip)**. You get one PDF per employee.
 
+**Emails:** tick *Also make an email for each letter*. Fill in **Email to**, **CC** and **BCC** with
+names like `paul.openibo` or `Paul Openibo`, and `@keyenvirosolutions.co.uk` is added (you can change
+the domain). The zip then has an `Emails` folder of Outlook drafts (`.eml`), each with its PDF attached.
+Double-click one to open it in Outlook, check it, and press Send.
+
 Each PDF is named **Name Number Letter Subject.pdf**. You can change the order under *File name order*.
 Templates you add stay saved in your browser. Letterheads, logos and footers keep their place.
 

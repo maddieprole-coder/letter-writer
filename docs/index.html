@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Letter filler</title>
-<meta name="claude:search" content="A letter filler that works in the browser. Drop in Word letter templates with {{blanks}}, fill in each blank in a form and watch the letter update in a live preview, then save it as a PDF or Word file named from the name, number, letter and subject. Works like mail merge: paste a list of employees from Excel to make one named PDF each, downloaded together as a zip. Finds placeholders automatically: words like Name or Address, [bracketed] text, or highlighted text.">
+<meta name="claude:search" content="A letter filler that works in the browser. Drop in Word letter templates with {{blanks}}, fill in each blank in a form and watch the letter update in a live preview, then save it as a PDF or Word file named from the name, number, letter and subject. Works like mail merge: paste a list of employees from Excel to make one named PDF each, downloaded together as a zip. Can also make Outlook email drafts (.eml) with each PDF attached, with CC and BCC names turned into full company addresses. Finds placeholders automatically: words like Name or Address, [bracketed] text, or highlighted text.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -88,6 +88,10 @@ body.many main{grid-template-columns:240px minmax(0,1.5fr) minmax(0,1fr)}
 .chip.off{background:none;border-style:dashed;color:var(--muted);font-weight:400}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .staging{position:absolute;left:-30000px;top:0}
+.mail{margin-top:16px;padding:12px;border:1px solid var(--line);border-radius:8px}
+.tick{display:flex;gap:10px;align-items:flex-start;margin:0;font-weight:600;cursor:pointer}
+.tick input{width:22px;height:22px;flex:none;margin:1px 0 0;accent-color:var(--teal)}
+.to{display:block;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
 </style>
 </head>
 <body>
@@ -324,12 +328,66 @@ function fileName(v) {
   return s || 'letter';
 }
 
+/* ---------- emails ---------- */
+const MAIL_COLS = ['Email to', 'CC', 'BCC'];
+const mailOn = () => store.get('lf-mail', '') === '1';
+const mailSet = k => store.get('lf-mail-' + k, {domain: 'keyenvirosolutions.co.uk', subject: '{Subject}', body: 'Dear {Name},\n\nPlease find your letter attached.\n\nKind regards'}[k]);
+const isMail = name => MAIL_COLS.includes(name);
+
+// "paul.openibo", "Paul Openibo" or "paul@other.com" → full addresses
+function addresses(text) {
+  const domain = mailSet('domain').trim().replace(/^@/, '');
+  return String(text || '').split(/[,;\n]+/).map(x => x.trim()).filter(Boolean).map(x => {
+    if (x.includes('@')) return x.replace(/^.*<([^>]+)>.*$/, '$1').trim();
+    const local = x.toLowerCase().replace(/\s+/g, '.').replace(/[^a-z0-9._'+-]/g, '');
+    return domain ? local + '@' + domain : local;
+  });
+}
+const fillText = (t, v) => { const low = {}; for (const [k, x] of Object.entries(v)) low[k.toLowerCase()] = x; return String(t).replace(/\{([^{}]+)\}/g, (m, k) => k.trim().toLowerCase() === 'letter' ? cur.letter : (low[k.trim().toLowerCase()] ?? m)) };
+
+const b64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768)); return btoa(s).replace(/.{76}/g, '$&\r\n') };
+const utf8b64 = t => b64(new TextEncoder().encode(t));
+const hdr = t => /^[\x20-\x7e]*$/.test(t) ? t : '=?UTF-8?B?' + utf8b64(t).replace(/\r\n/g, '') + '?=';
+
+// An unsent Outlook draft (.eml) with the PDF attached
+async function makeEml(v, pdfName, pdf) {
+  const to = addresses(v['Email to']), cc = addresses(v.CC), bcc = addresses(v.BCC);
+  const subject = fillText(mailSet('subject'), v).trim() || cur.letter;
+  const body = fillText(mailSet('body'), v).replace(/\r?\n/g, '\r\n');
+  const bnd = '----=_LF_' + Math.random().toString(36).slice(2);
+  const fname = pdfName.replace(/"/g, '');
+  const lines = ['X-Unsent: 1'];
+  if (to.length) lines.push('To: ' + to.join(', '));
+  if (cc.length) lines.push('Cc: ' + cc.join(', '));
+  if (bcc.length) lines.push('Bcc: ' + bcc.join(', '));
+  lines.push('Subject: ' + hdr(subject), 'Date: ' + new Date().toUTCString().replace('GMT', '+0000'), 'MIME-Version: 1.0',
+    `Content-Type: multipart/mixed; boundary="${bnd}"`, '', 'This is a multi-part message in MIME format.', '',
+    '--' + bnd, 'Content-Type: text/plain; charset="utf-8"', 'Content-Transfer-Encoding: base64', '', utf8b64(body), '',
+    '--' + bnd, `Content-Type: application/pdf; name="${hdr(fname)}"`, `Content-Disposition: attachment; filename="${hdr(fname)}"`, 'Content-Transfer-Encoding: base64', '',
+    b64(new Uint8Array(await pdf.arrayBuffer())), '', '--' + bnd + '--', '');
+  return new Blob([lines.join('\r\n')], {type: 'message/rfc822'});
+}
+
+function mailPanel() {
+  const on = mailOn();
+  return `<div class="mail"><label class="tick"><input type="checkbox" id="mailon" ${on ? 'checked' : ''}> Also make an email for each letter, with the PDF attached (.eml)</label>
+  ${on ? `<p class="hint">Fill in <b>Email to</b>, <b>CC</b> and <b>BCC</b> with names like <code>paul.openibo</code> or <code>Paul Openibo</code>; <b>@${esc(mailSet('domain').replace(/^@/, ''))}</b> is added. Separate several with commas. A full address with @ is kept as it is.</p>
+  <label for="m-subject">Email subject <small>use {Name}, {Subject} and other blanks</small></label><input type="text" id="m-subject" data-mail="subject" value="${esc(mailSet('subject'))}">
+  <label for="m-body">Message</label><textarea id="m-body" data-mail="body" rows="5">${esc(mailSet('body'))}</textarea>
+  <label for="m-domain">Add this to names without an @</label><input type="text" id="m-domain" data-mail="domain" value="${esc(mailSet('domain'))}">` : ''}</div>`;
+}
+function mailSummary(v) {
+  if (!mailOn()) return '';
+  const part = (k, l) => { const a = addresses(v[k]); return a.length ? `${l} ${a.join(', ')}` : '' };
+  return [part('Email to', 'to'), part('CC', 'cc'), part('BCC', 'bcc')].filter(Boolean).join(' · ') || 'no recipients yet';
+}
+
 /* ---------- values ---------- */
 const today = () => new Date().toLocaleDateString('en-GB', {day: 'numeric', month: 'long', year: 'numeric'});
 const DATE_NAMES = ['date', 'today', 'todays date', "today's date", 'letter date'];
 const BIG = /address|body|details|notes|paragraph|text/i;
 const blank = v => !String(v ?? '').trim();
-const filled = r => cur.fields.some(f => !blank(r[f.name]));
+const filled = r => cur.fields.some(f => !f.mail && !blank(r[f.name]));
 function rowValues(r) { const v = {}; for (const f of cur.fields) v[f.name] = blank(r[f.name]) ? (all[f.name] ?? '') : r[f.name]; return v }
 const currentValues = () => mode === 'one' ? vals : rowValues(rows[sel] || {});
 
@@ -351,6 +409,7 @@ async function choose(name, keep) {
   cur = {name, buf: auto.buf, found: auto.found, letter: name.replace(/\.docx$/i, '').replace(/_/g, ' ').trim(), fields: [...inDoc, ...extra].map(f => ({
     name: f, inDoc: lowDoc.has(f.toLowerCase()), forName: naming.has(f.toLowerCase()), big: BIG.test(f)
   }))};
+  if (mailOn()) cur.fields.push(...MAIL_COLS.filter(m => !cur.fields.some(f => f.name === m)).map(m => ({name: m, mail: true})));
   if (!keep && changedTemplate) { vals = {}; all = {}; rows = [{}]; sel = 0 }
   for (const f of cur.fields) if (DATE_NAMES.includes(f.name.toLowerCase())) { vals[f.name] ??= today(); all[f.name] ??= today() }
   store.set('lf-last', name);
@@ -384,12 +443,13 @@ function renderForm() {
 
 function oneForm() {
   return cur.fields.map((x, i) => {
-    const note = x.forName && !x.inDoc ? ' <small>file name only</small>' : x.forName ? ' <small>also in file name</small>' : '';
+    const note = x.mail ? ' <small>email</small>' : x.forName && !x.inDoc ? ' <small>file name only</small>' : x.forName ? ' <small>also in file name</small>' : '';
     const tag = x.big ? `<textarea id="f${i}" data-k="${esc(x.name)}">${esc(vals[x.name])}</textarea>` : `<input type="text" id="f${i}" data-k="${esc(x.name)}" value="${esc(vals[x.name])}">`;
     return `<label for="f${i}">${esc(x.name)}${note}</label>${tag}`;
   }).join('') +
-  `<div class="name"><b>Saves as</b><span id="fname"></span></div>
-   <div class="row"><button class="go" id="pdf">Save PDF</button><button class="alt" id="word">Save Word file</button><button class="alt" id="clear">Clear</button></div>
+  mailPanel() +
+  `<div class="name"><b>Saves as</b><span id="fname"></span><span id="mailto" class="to"></span></div>
+   <div class="row">${mailOn() ? '<button class="go" id="pdfmail">Save PDF + email (zip)</button><button class="alt" id="pdf">PDF only</button>' : '<button class="go" id="pdf">Save PDF</button>'}<button class="alt" id="word">Save Word file</button><button class="alt" id="clear">Clear</button></div>
    <div id="msg" role="status"></div>`;
 }
 
@@ -406,17 +466,18 @@ function manyForm() {
   <tr class="all"><th>All</th>${F.map((f, i) => `<td><input type="text" id="a${i}" data-all="${esc(f.name)}" value="${esc(all[f.name])}" placeholder="Same for everyone" aria-label="${esc(f.name)} for everyone"></td>`).join('')}<td></td></tr></thead>
   <tbody>${rows.map((r, ri) => `<tr class="${ri === sel ? 'sel' : ''}"><th><button class="num" data-sel="${ri}" title="Show in preview">${ri + 1}</button></th>${F.map((f, i) => `<td>${cell(f, ri, i)}</td>`).join('')}<td><button class="x" data-delrow="${ri}" aria-label="Remove row ${ri + 1}">×</button></td></tr>`).join('')}</tbody></table></div>
   <div class="row"><button class="alt" id="addrow">+ Add employee</button><button class="alt" id="clearrows">Clear all</button></div>
-  <div class="name"><b>File names</b><ol id="names"></ol></div>
+  ${mailPanel()}
+  <div class="name"><b>${mailOn() ? 'Files and emails' : 'File names'}</b><ol id="names"></ol></div>
   <div class="row"><button class="go" id="zip">Save all as PDFs (zip)</button></div>
   <div id="msg" role="status"></div>`;
 }
 
 function updateNames() {
-  if (mode === 'one') { const n = $('fname'); if (n) n.textContent = fileName(vals) + '.pdf'; return }
+  if (mode === 'one') { const n = $('fname'); if (n) n.textContent = fileName(vals) + '.pdf'; const t = $('mailto'); if (t) t.textContent = mailOn() ? 'Email ' + mailSummary(vals) : ''; return }
   const list = rows.map((r, i) => [r, i]).filter(([r]) => filled(r));
   const ol = $('names'); if (!ol) return;
-  ol.innerHTML = list.length ? list.map(([r]) => `<li>${esc(fileName(rowValues(r)))}.pdf</li>`).join('') : '<li class="empty">Fill in a row to see its file name.</li>';
-  $('zip').textContent = `Save ${list.length || ''} PDF${list.length === 1 ? '' : 's'} (zip)`.replace('  ', ' ');
+  ol.innerHTML = list.length ? list.map(([r]) => `<li>${esc(fileName(rowValues(r)))}.pdf${mailOn() ? `<span class="to">Email ${esc(mailSummary(rowValues(r)))}</span>` : ''}</li>`).join('') : '<li class="empty">Fill in a row to see its file name.</li>';
+  $('zip').textContent = `Save ${list.length || ''} PDF${list.length === 1 ? '' : 's'}${mailOn() ? ' + emails' : ''} (zip)`.replace('  ', ' ');
 }
 
 let timer;
@@ -427,6 +488,7 @@ function onInput(e) {
   if (el.dataset.all != null) { all[el.dataset.all] = el.value; document.querySelectorAll(`[data-r][data-k="${CSS.escape(el.dataset.all)}"]`).forEach(c => c.placeholder = el.value); return later() }
   if (k != null && el.dataset.r != null) { rows[+el.dataset.r][k] = el.value; if (+el.dataset.r !== sel) selectRow(+el.dataset.r); return later() }
   if (k != null) { vals[k] = el.value; return later() }
+  if (el.dataset.mail) { store.set('lf-mail-' + el.dataset.mail, el.value); if (el.dataset.mail === 'domain') { const h = el.closest('.mail').querySelector('.hint b:last-of-type'); if (h) h.textContent = '@' + el.value.trim().replace(/^@/, '') } return updateNames() }
   if (el.id === 'pat') { store.set('lf-pattern', el.value); choose(cur.name, true).then(() => { const p = $('pat'); p.closest('details').open = true; p.focus() }) }
 }
 
@@ -437,6 +499,8 @@ function selectRow(i) {
 }
 
 // Paste a block copied from Excel into the grid
+const HEAD_ALIAS = {'email': 'Email to', 'e-mail': 'Email to', 'to': 'Email to', 'email address': 'Email to', 'cc': 'CC', 'bcc': 'BCC'};
+const headTo = (h, F) => F.find(f => f.toLowerCase() === h) || (F.includes(HEAD_ALIAS[h]) ? HEAD_ALIAS[h] : null);
 function onPaste(e) {
   const el = e.target; if (el.dataset.r == null) return;
   const text = e.clipboardData?.getData('text/plain') || '';
@@ -446,7 +510,7 @@ function onPaste(e) {
   const F = cur.fields.map(f => f.name);
   let cols = null;
   const head = lines[0].map(h => h.trim().toLowerCase());
-  if (head.filter(h => F.some(f => f.toLowerCase() === h)).length >= Math.min(2, F.length)) { cols = head.map(h => F.find(f => f.toLowerCase() === h) || null); lines = lines.slice(1) }
+  if (head.filter(h => headTo(h, F)).length >= Math.min(2, F.length)) { cols = head.map(h => headTo(h, F)); lines = lines.slice(1) }
   const r0 = +el.dataset.r, c0 = cols ? 0 : F.indexOf(el.dataset.k);
   lines.forEach((line, i) => {
     const r = r0 + i; rows[r] ??= {};
@@ -477,12 +541,12 @@ async function importSheet(file) {
   const data = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {header: 1, raw: false, defval: ''});
   const head = (data[0] || []).map(h => String(h).trim().toLowerCase());
   const F = cur.fields.map(f => f.name);
-  const cols = head.map(h => F.find(f => f.toLowerCase() === h) || null);
+  const cols = head.map(h => headTo(h, F));
   if (!cols.some(Boolean)) return msg('No column headings matched. The first row needs headings like: ' + F.join(', '), 'err');
   rows = data.slice(1).filter(r => r.some(v => String(v).trim())).map(r => { const o = {}; cols.forEach((f, j) => { if (f) o[f] = String(r[j] ?? '').trim() }); return o });
   if (!rows.length) rows = [{}];
   sel = 0; renderForm(); later();
-  const missing = F.filter(f => !cols.includes(f));
+  const missing = F.filter(f => !cols.includes(f) && !isMail(f));
   msg(`Imported ${rows.length} row${rows.length === 1 ? '' : 's'}.` + (missing.length ? ' Not in the file: ' + missing.join(', ') + '.' : ''), 'ok');
 }
 
@@ -702,7 +766,7 @@ async function busy(b, fn) {
 async function saveMany(b) {
   const list = rows.filter(filled);
   if (!list.length) return msg('Fill in at least one row first.', 'err');
-  const gaps = list.map((r, i) => [i + 1, cur.fields.filter(f => blank(rowValues(r)[f.name])).map(f => f.name)]).filter(([, m]) => m.length);
+  const gaps = list.map((r, i) => [i + 1, cur.fields.filter(f => !f.mail && blank(rowValues(r)[f.name])).map(f => f.name)]).filter(([, m]) => m.length);
   if (!confirmTwice(b, gaps.length ? `Some blanks are empty (${gaps.slice(0, 3).map(([i, m]) => 'row ' + i + ': ' + m.join(', ')).join('; ')}${gaps.length > 3 ? '…' : ''}).` : '')) return;
   await busy(b, async () => {
     const zip = new JSZip(), used = new Set();
@@ -710,7 +774,9 @@ async function saveMany(b) {
       msg(`Making letter ${i + 1} of ${list.length}…`);
       const v = rowValues(list[i]);
       let n = fileName(v), k = 2; while (used.has(n.toLowerCase())) n = fileName(v) + ` (${k++})`; used.add(n.toLowerCase());
-      zip.file(n + '.pdf', await makePdf(await fill(v)));
+      const pdf = await makePdf(await fill(v));
+      if (mailOn()) { zip.file('PDFs/' + n + '.pdf', pdf); zip.file('Emails/' + n + '.eml', await makeEml(v, n + '.pdf', pdf)) }
+      else zip.file(n + '.pdf', pdf);
     }
     msg('Packing…');
     await save(`${cur.letter} - ${list.length} letter${list.length === 1 ? '' : 's'}.zip`, await zip.generateAsync({type: 'blob'}));
@@ -737,12 +803,17 @@ async function onClick(e) {
   if (b.id === 'clearrows') { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to clear'; setTimeout(() => { delete b.dataset.sure; b.textContent = 'Clear all' }, 3000); return } rows = [{}]; sel = 0; renderForm(); return later() }
   if (b.id === 'clear') { vals = {}; return choose(cur.name, true).then(() => { vals = {}; for (const f of cur.fields) if (DATE_NAMES.includes(f.name.toLowerCase())) vals[f.name] = today(); renderForm(); later() }) }
   if (b.id === 'zip') return saveMany(b);
-  if (b.id === 'pdf' || b.id === 'word') {
-    const miss = cur.fields.filter(f => blank(vals[f.name])).map(f => f.name);
+  if (b.id === 'pdf' || b.id === 'word' || b.id === 'pdfmail') {
+    const miss = cur.fields.filter(f => !f.mail && blank(vals[f.name])).map(f => f.name);
     if (!confirmTwice(b, miss.length ? 'Still blank: ' + miss.join(', ') + '.' : '')) return;
     return busy(b, async () => {
       const filledDoc = await fill(vals);
       if (b.id === 'word') await save(fileName(vals) + '.docx', filledDoc);
+      else if (b.id === 'pdfmail') {
+        const n = fileName(vals), pdf = await makePdf(filledDoc), z = new JSZip();
+        z.file(n + '.pdf', pdf); z.file(n + '.eml', await makeEml(vals, n + '.pdf', pdf));
+        await save(n + '.zip', await z.generateAsync({type: 'blob'}));
+      }
       else await save(fileName(vals) + '.pdf', await makePdf(filledDoc));
     });
   }
@@ -804,6 +875,7 @@ document.addEventListener('input', onInput);
 document.addEventListener('click', onClick);
 document.addEventListener('paste', onPaste);
 document.addEventListener('change', e => {
+  if (e.target.id === 'mailon') { store.set('lf-mail', e.target.checked ? '1' : ''); return choose(cur.name, true).then(() => $('mailon')?.focus()) }
   if (e.target.id === 'pick') { addFiles(e.target.files); e.target.value = '' }
   if (e.target.id === 'imp') { const f = e.target.files[0]; e.target.value = ''; if (f) importSheet(f).catch(err => msg('Could not read that file: ' + (err.message || err), 'err')) }
 });
