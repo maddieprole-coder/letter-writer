@@ -825,8 +825,8 @@ async function saveMany(b) {
       const v = rowValues(list[i]);
       let n = fileName(v), k = 2; while (used.has(n.toLowerCase())) n = fileName(v) + ` (${k++})`; used.add(n.toLowerCase());
       const word = await fill(v), pdf = await makePdf(word);
-      zip.file('PDFs/' + n + '.pdf', pdf);
-      zip.file('Word/' + n + '.docx', word);
+      zip.file('Letters/' + n + '.pdf', pdf);
+      zip.file('Letters/' + n + '.docx', word);
       if (mailOn()) zip.file('Emails/' + n + '.eml', await makeEml(v, n + '.pdf', pdf));
     }
     msg('Packing…');
