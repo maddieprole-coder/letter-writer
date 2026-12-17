@@ -331,7 +331,8 @@ function fileName(v) {
 /* ---------- emails ---------- */
 const MAIL_COLS = ['Email to', 'CC', 'BCC'];
 const mailOn = () => store.get('lf-mail', '') === '1';
-const mailSet = k => store.get('lf-mail-' + k, {domain: 'keyenvirosolutions.co.uk', subject: '{Subject}', body: 'Dear {Name},\n\nPlease find your letter attached.\n\nKind regards'}[k]);
+const MAIL_DEFAULTS = {domain: 'keyenvirosolutions.co.uk', subject: '{Subject}', body: 'Dear {Name},\n\nPlease find attached your {Subject} letter.\n\nKind regards'};
+const mailSet = k => { const v = store.get('lf-mail-' + k, MAIL_DEFAULTS[k]); return k === 'body' && v === 'Dear {Name},\n\nPlease find your letter attached.\n\nKind regards' ? MAIL_DEFAULTS.body : v };
 const isMail = name => MAIL_COLS.includes(name);
 
 // "paul.openibo", "Paul Openibo" or "paul@other.com" → full addresses
@@ -343,7 +344,7 @@ function addresses(text) {
     return domain ? local + '@' + domain : local;
   });
 }
-const fillText = (t, v) => { const low = {}; for (const [k, x] of Object.entries(v)) low[k.toLowerCase()] = x; return String(t).replace(/\{([^{}]+)\}/g, (m, k) => k.trim().toLowerCase() === 'letter' ? cur.letter : (low[k.trim().toLowerCase()] ?? m)) };
+const fillText = (t, v) => { const low = {}; for (const [k, x] of Object.entries(v)) low[k.toLowerCase()] = x; return String(t).replace(/\{([^{}]+)\}/g, (m, k) => { const key = k.trim().toLowerCase(); if (key === 'letter' || (key === 'subject' && blank(low.subject))) return cur.letter; return low[key] ?? m }) };
 
 const b64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768)); return btoa(s).replace(/.{76}/g, '$&\r\n') };
 const utf8b64 = t => b64(new TextEncoder().encode(t));
